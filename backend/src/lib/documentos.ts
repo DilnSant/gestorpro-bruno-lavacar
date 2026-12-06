@@ -19,6 +19,7 @@ export const TIPOS_ITEM = ['service', 'part'] as const;
 
 export type ItemGravavel = {
   type: string;
+  catalog_item_id?: string | null;
   description: string;
   quantity: number;
   unit_price_cents: number;
@@ -106,6 +107,10 @@ export function processarItens(itemsBruto: unknown, descontoBruto: unknown): Res
 
     itens.push({
       type: item.type as string,
+      catalog_item_id:
+        typeof item.catalog_item_id === 'string' && item.catalog_item_id.trim()
+          ? item.catalog_item_id.trim()
+          : null,
       description: descricao,
       quantity: quantidade,
       unit_price_cents: Math.round(precoUnitario),
@@ -178,6 +183,10 @@ export type Snapshots = {
   client_name_snapshot: string;
   vehicle_plate_snapshot: string;
   vehicle_desc_snapshot: string;
+  client_phone_snapshot: string | null;
+  vehicle_color_snapshot: string | null;
+  vehicle_porte_snapshot: string | null;
+  vehicle_km_snapshot: number | null;
 };
 
 /**
@@ -195,11 +204,21 @@ export async function validarClienteEVeiculo(
   const [cliente, veiculo] = await Promise.all([
     prisma.client.findFirst({
       where: { id: clientId, company_id: companyId },
-      select: { id: true, name: true },
+      select: { id: true, name: true, phone: true },
     }),
     prisma.vehicle.findFirst({
       where: { id: vehicleId, company_id: companyId },
-      select: { id: true, client_id: true, plate: true, brand: true, model: true, year: true },
+      select: {
+        id: true,
+        client_id: true,
+        plate: true,
+        brand: true,
+        model: true,
+        year: true,
+        color: true,
+        porte: true,
+        km: true,
+      },
     }),
   ]);
 
@@ -215,6 +234,10 @@ export async function validarClienteEVeiculo(
     client_name_snapshot: cliente.name,
     vehicle_plate_snapshot: veiculo.plate,
     vehicle_desc_snapshot: descricao || 'Veículo sem descrição',
+    client_phone_snapshot: cliente.phone ?? null,
+    vehicle_color_snapshot: veiculo.color ?? null,
+    vehicle_porte_snapshot: veiculo.porte ?? null,
+    vehicle_km_snapshot: veiculo.km ?? null,
   };
 }
 
@@ -228,7 +251,7 @@ export function extrairCamposComuns(
   if (typeof body !== 'object' || body === null) return dados;
   const origem = body as Record<string, unknown>;
 
-  for (const campo of ['description', 'notes']) {
+  for (const campo of ['description', 'notes', 'checklist_avarias', 'payment_method', 'entry_time']) {
     const valor = origem[campo];
     if (valor === undefined) continue;
     if (valor === null) dados[campo] = null;
@@ -268,21 +291,36 @@ export function extrairCamposComuns(
 
 type ItemDoBanco = {
   type: string;
+  catalog_item_id?: string | null;
   description: string;
   quantity: number;
   unit_price_cents: number;
   total_cents: number;
 };
 
+type ResponsavelDoBanco = {
+  team_member: {
+    id: string;
+    name: string;
+    role: string;
+    commission_percent: number;
+  };
+};
+
 type DocumentoDoBanco = {
   client_name_snapshot: string;
   vehicle_plate_snapshot: string;
   vehicle_desc_snapshot: string;
+  client_phone_snapshot?: string | null;
+  vehicle_color_snapshot?: string | null;
+  vehicle_porte_snapshot?: string | null;
+  vehicle_km_snapshot?: number | null;
   labor_total_cents: number;
   parts_total_cents: number;
   discount_cents: number;
   total_amount_cents: number;
   items?: ItemDoBanco[];
+  responsibles?: ResponsavelDoBanco[];
 };
 
 export function serializarDocumento<T extends DocumentoDoBanco>(doc: T) {
@@ -290,29 +328,50 @@ export function serializarDocumento<T extends DocumentoDoBanco>(doc: T) {
     client_name_snapshot,
     vehicle_plate_snapshot,
     vehicle_desc_snapshot,
+    client_phone_snapshot,
+    vehicle_color_snapshot,
+    vehicle_porte_snapshot,
+    vehicle_km_snapshot,
     labor_total_cents,
     parts_total_cents,
     discount_cents,
     total_amount_cents,
     items,
+    responsibles,
     ...resto
   } = doc;
 
   return {
     ...resto,
     client_name: client_name_snapshot,
+    client_phone: client_phone_snapshot ?? null,
     vehicle_info: `${vehicle_plate_snapshot} - ${vehicle_desc_snapshot}`,
     vehicle_plate: vehicle_plate_snapshot,
+    vehicle_desc: vehicle_desc_snapshot,
+    vehicle_color: vehicle_color_snapshot ?? null,
+    vehicle_porte: vehicle_porte_snapshot ?? null,
+    vehicle_km: vehicle_km_snapshot ?? null,
     labor_total: paraReais(labor_total_cents),
     parts_total: paraReais(parts_total_cents),
     discount: paraReais(discount_cents),
     total_amount: paraReais(total_amount_cents),
     items: (items ?? []).map((item) => ({
       type: item.type,
+      catalog_item_id: item.catalog_item_id ?? null,
       description: item.description,
       quantity: item.quantity,
       unit_price: paraReais(item.unit_price_cents),
       total: paraReais(item.total_cents),
     })),
+    ...(responsibles !== undefined
+      ? {
+          responsibles: responsibles.map((r) => ({
+            id: r.team_member.id,
+            name: r.team_member.name,
+            role: r.team_member.role,
+            commission_percent: r.team_member.commission_percent,
+          })),
+        }
+      : {}),
   };
 }

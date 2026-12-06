@@ -1,15 +1,32 @@
 import { Trash2 } from 'lucide-react';
-import { formatarMoeda, type Item } from '../lib/api';
+import { formatarMoeda, type CatalogItem, type Item } from '../lib/api';
 
 interface Props {
   items: Item[];
   onChange: (items: Item[]) => void;
   disabled?: boolean;
+  catalogItems?: CatalogItem[];
 }
 
-const ItemsEditor = ({ items, onChange, disabled = false }: Props) => {
+const ItemsEditor = ({ items, onChange, disabled = false, catalogItems = [] }: Props) => {
   const adicionar = (type: 'service' | 'part') => {
     onChange([...items, { type, description: '', quantity: 1, unit_price: 0, total: 0 }]);
+  };
+
+  const adicionarDoCatalogo = (catalogId: string) => {
+    const encontrado = catalogItems.find((c) => c.id === catalogId);
+    if (!encontrado) return;
+    onChange([
+      ...items,
+      {
+        type: encontrado.type === 'produto' ? 'part' : 'service',
+        catalog_item_id: encontrado.id,
+        description: encontrado.name,
+        quantity: 1,
+        unit_price: encontrado.unit_price,
+        total: encontrado.unit_price,
+      },
+    ]);
   };
 
   // Atualização imutável: a versão anterior copiava o array mas mutava o objeto
@@ -29,9 +46,26 @@ const ItemsEditor = ({ items, onChange, disabled = false }: Props) => {
 
   return (
     <div className="field full">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
-        <label>Itens</label>
-        <div style={{ display: 'flex', gap: '0.5rem' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
+        <label>Serviços & Produtos</label>
+        <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          {catalogItems.length > 0 && (
+            <select
+              value=""
+              onChange={(e) => adicionarDoCatalogo(e.target.value)}
+              disabled={disabled}
+              className="px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-emerald-50 text-emerald-900 text-xs font-semibold"
+            >
+              <option value="">+ Selecionar do Catálogo Bruno Lava Car…</option>
+              {catalogItems
+                .filter((c) => c.active)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    [{c.type === 'servico' ? 'Serviço' : 'Produto'}] {c.name} — {formatarMoeda(c.unit_price)}
+                  </option>
+                ))}
+            </select>
+          )}
           <button type="button" className="btn-secondary" onClick={() => adicionar('service')} disabled={disabled}>
             + Serviço
           </button>

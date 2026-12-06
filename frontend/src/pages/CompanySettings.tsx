@@ -10,10 +10,15 @@ type Empresa = {
   /** URL assinada, só para renderizar. Gravá-la daria link morto em uma hora. */
   logo_view_url: string | null;
   name: string;
+  slogan: string | null;
   primary_color: string;
   phone: string | null;
   email: string | null;
   address: string | null;
+  city_state: string | null;
+  website: string | null;
+  instagram: string | null;
+  facebook: string | null;
   cnpj: string | null;
 };
 
@@ -23,7 +28,7 @@ const CompanySettings = () => {
   // que se renderiza. Confundi-las grava no banco um link que expira.
   const [logoRef, setLogoRef] = useState<string | null>(null);
   const [logoView, setLogoView] = useState<string | null>(null);
-  const [cor, setCor] = useState('#2563EB');
+  const [cor, setCor] = useState('#22C55E');
   const [enviandoLogo, setEnviandoLogo] = useState(false);
   const [erro, setErro] = useState('');
   const [sucesso, setSucesso] = useState('');
@@ -37,7 +42,7 @@ const CompanySettings = () => {
     if (empresa) {
       setLogoRef(empresa.logo_url);
       setLogoView(empresa.logo_view_url);
-      setCor(empresa.primary_color || '#2563EB');
+      setCor(empresa.primary_color || '#22C55E');
     }
   }, [empresa]);
 
@@ -78,10 +83,15 @@ const CompanySettings = () => {
     const form = new FormData(e.currentTarget);
     salvar.mutate({
       name: form.get('name'),
+      slogan: form.get('slogan'),
       phone: form.get('phone'),
       email: form.get('email'),
       cnpj: form.get('cnpj'),
       address: form.get('address'),
+      city_state: form.get('city_state'),
+      website: form.get('website'),
+      instagram: form.get('instagram'),
+      facebook: form.get('facebook'),
       primary_color: cor,
       logo_url: logoRef,
     });
@@ -99,14 +109,24 @@ const CompanySettings = () => {
           {sucesso && <div className="alert-success">{sucesso}</div>}
 
           <div className="form-grid">
-            <div className="field full">
+            <div className="field">
               <label htmlFor="name">Nome da empresa *</label>
-              <input id="name" name="name" defaultValue={empresa?.name} required />
+              <input id="name" name="name" defaultValue={empresa?.name ?? 'Bruno Lava Car — Estética Automotiva'} required />
             </div>
 
             <div className="field">
-              <label htmlFor="phone">Telefone</label>
-              <input id="phone" name="phone" defaultValue={empresa?.phone ?? ''} />
+              <label htmlFor="slogan">Slogan</label>
+              <input id="slogan" name="slogan" defaultValue={empresa?.slogan ?? 'Estética Automotiva'} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="phone">Telefone / WhatsApp</label>
+              <input id="phone" name="phone" defaultValue={empresa?.phone ?? ''} placeholder="(48) 99999-9999" />
+            </div>
+
+            <div className="field">
+              <label htmlFor="city_state">Cidade / UF</label>
+              <input id="city_state" name="city_state" defaultValue={empresa?.city_state ?? 'Florianópolis / SC'} />
             </div>
 
             <div className="field">
@@ -117,6 +137,21 @@ const CompanySettings = () => {
             <div className="field">
               <label htmlFor="cnpj">CNPJ</label>
               <input id="cnpj" name="cnpj" defaultValue={empresa?.cnpj ?? ''} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="website">Site Oficial</label>
+              <input id="website" name="website" defaultValue={empresa?.website ?? 'https://www.brunolavacar.com.br/'} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="instagram">Instagram</label>
+              <input id="instagram" name="instagram" defaultValue={empresa?.instagram ?? '@bruno_lavacar'} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="facebook">Facebook</label>
+              <input id="facebook" name="facebook" defaultValue={empresa?.facebook ?? '/brunolavacarfloripa'} />
             </div>
 
             <div className="field">

@@ -6,11 +6,10 @@ import DocumentForm, { type DocumentoBase } from '../components/DocumentForm';
 import PageHeader from '../components/PageHeader';
 
 const STATUS = [
-  { value: 'pending', label: 'Pendente' },
-  { value: 'in_progress', label: 'Em andamento' },
-  { value: 'waiting_parts', label: 'Aguardando peças' },
-  { value: 'completed', label: 'Concluída' },
-  { value: 'delivered', label: 'Entregue' },
+  { value: 'pending', label: 'Aguardando (Na Fila)' },
+  { value: 'in_progress', label: 'Em andamento (No Box)' },
+  { value: 'completed', label: 'Finalizada (Pronto)' },
+  { value: 'delivered', label: 'Finalizada (Entregue)' },
   { value: 'cancelled', label: 'Cancelada' },
 ];
 
@@ -98,8 +97,9 @@ const ServiceOrderForm = () => {
         documento={ordem}
         statusOpcoes={STATUS}
         camposData={CAMPOS_DATA}
+        mostrarResponsaveis={true}
         onSalvar={salvar}
-        voltarPara="/service-orders"
+        voltarPara="/ordens-servico"
       />
     </>
   );

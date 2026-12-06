@@ -1,10 +1,30 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Pencil, Trash2, Users, Mail, Phone } from 'lucide-react';
-import { api } from '../lib/api';
+import {
+  Plus,
+  Pencil,
+  Trash2,
+  Users,
+  Phone,
+  MessageCircle,
+  Upload,
+  Car,
+  Search,
+} from 'lucide-react';
+import * as XLSX from 'xlsx';
+import { api, whatsappUrl } from '../lib/api';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import { SkeletonCards } from '../components/Skeleton';
+
+type VeiculoResumo = {
+  id: string;
+  plate: string;
+  brand: string | null;
+  model: string | null;
+  color: string | null;
+  porte: string | null;
+};
 
 type Cliente = {
   id: string;
@@ -14,7 +34,10 @@ type Cliente = {
   email: string | null;
   address: string | null;
   notes: string | null;
+  vehicles?: VeiculoResumo[];
 };
+
+const PORTES = ['Hatch / Pequeno', 'Sedan / Médio', 'SUV / Caminhonete', 'Utilitário / Van'];
 
 const Clients = () => {
   const queryClient = useQueryClient();
@@ -22,6 +45,8 @@ const Clients = () => {
   const [aberto, setAberto] = useState(false);
   const [editando, setEditando] = useState<Cliente | null>(null);
   const [erro, setErro] = useState('');
+  const [avisoImport, setAvisoImport] = useState('');
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: clientes = [], isLoading } = useQuery({
     queryKey: ['clients'],
@@ -33,6 +58,7 @@ const Clients = () => {
       editando ? api.put(`/api/clients/${editando.id}`, dados) : api.post('/api/clients', dados),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['vehicles'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       fechar();
     },
@@ -48,12 +74,33 @@ const Clients = () => {
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível excluir.'),
   });
 
+  const importar = useMutation({
+    mutationFn: (rows: Record<string, unknown>[]) =>
+      api.post<{ imported: number; skipped: number }>('/api/clients/import', { rows }),
+    onSuccess: (res) => {
+      setAvisoImport(
+        `Importação concluída: ${res.imported} cliente(s) importado(s), ${res.skipped} ignorado(s).`,
+      );
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+    },
+    onError: (e) => setErro(e instanceof Error ? e.message : 'Erro ao importar planilha.'),
+  });
+
   const filtrados = useMemo(() => {
     const termo = busca.trim().toLowerCase();
     if (!termo) return clientes;
-    return clientes.filter((c) =>
-      [c.name, c.cpf_cnpj, c.phone, c.email].filter(Boolean).some((v) => v!.toLowerCase().includes(termo)),
-    );
+    return clientes.filter((c) => {
+      const camposCliente = [c.name, c.cpf_cnpj, c.phone, c.email].filter(Boolean);
+      const placasVeiculos = (c.vehicles ?? []).flatMap((v) => [
+        v.plate,
+        v.model ?? '',
+        v.brand ?? '',
+      ]);
+      return [...camposCliente, ...placasVeiculos].some((v) =>
+        v!.toLowerCase().includes(termo),
+      );
+    });
   }, [clientes, busca]);
 
   const abrir = (cliente: Cliente | null) => {
@@ -71,131 +118,292 @@ const Clients = () => {
   const enviar = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    salvar.mutate(Object.fromEntries(form));
+    const bruto = Object.fromEntries(form);
+    const payload: Record<string, unknown> = {
+      name: bruto.name,
+      phone: bruto.phone || null,
+      notes: bruto.notes || null,
+    };
+    if (!editando && bruto.vehicle_plate) {
+      payload.vehicle = {
+        model: bruto.vehicle_model || null,
+        plate: bruto.vehicle_plate,
+        color: bruto.vehicle_color || null,
+        porte: bruto.vehicle_porte || null,
+      };
+    }
+    salvar.mutate(payload);
   };
 
-  // O backend recusa excluir cliente com veículo ou OS; o aviso explica isso antes.
   const confirmarExclusao = (cliente: Cliente) => {
     setErro('');
-    if (window.confirm(`Excluir ${cliente.name}? Clientes com veículos ou ordens de serviço não podem ser excluídos.`)) {
+    if (
+      window.confirm(
+        `Excluir ${cliente.name}? Clientes com veículos ou ordens de serviço não podem ser excluídos.`,
+      )
+    ) {
       excluir.mutate(cliente.id);
     }
   };
 
+  const lidarComPlanilha = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const arquivo = e.target.files?.[0];
+    if (!arquivo) return;
+    setErro('');
+    setAvisoImport('');
+    try {
+      const buffer = await arquivo.arrayBuffer();
+      const wb = XLSX.read(buffer, { type: 'array' });
+      const primeiraAba = wb.SheetNames[0];
+      const folha = primeiraAba ? wb.Sheets[primeiraAba] : undefined;
+      if (!folha) return;
+      const linhas = XLSX.utils.sheet_to_json<Record<string, unknown>>(folha);
+      const normalizadas = linhas.map((row) => ({
+        name: row['Nome*'] ?? row['Nome'] ?? row['nome'] ?? row['name'] ?? '',
+        phone: String(row['Telefone'] ?? row['telefone'] ?? row['phone'] ?? ''),
+        vehicle: String(row['Veículo'] ?? row['Veiculo'] ?? row['veiculo'] ?? row['vehicle'] ?? ''),
+        plate: String(row['Placa'] ?? row['placa'] ?? row['plate'] ?? ''),
+        color: String(row['Cor'] ?? row['cor'] ?? row['color'] ?? ''),
+        porte: String(row['Porte'] ?? row['porte'] ?? ''),
+        notes: String(row['Observações'] ?? row['Observacoes'] ?? row['notes'] ?? ''),
+      }));
+      importar.mutate(normalizadas);
+    } catch {
+      setErro('Não foi possível ler o arquivo. Use .xlsx, .xls ou .csv.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   return (
-    <>
+    <div className="space-y-5">
       <PageHeader
-        title="Clientes"
-        subtitle={`${clientes.length} ${clientes.length === 1 ? 'cliente cadastrado' : 'clientes cadastrados'}`}
+        title="Clientes & Veículos"
+        subtitle="Cadastro de clientes, frota atendida e importação rápida via planilha."
         actions={
-          <button className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }} onClick={() => abrir(null)}>
-            <Plus size={18} /> Novo cliente
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={lidarComPlanilha}
+            />
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-neutral-950 hover:bg-neutral-800 text-white font-semibold text-sm"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={importar.isPending}
+            >
+              <Upload size={16} />
+              {importar.isPending ? 'Importando…' : 'Importar Excel / CSV'}
+            </button>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm"
+              onClick={() => abrir(null)}
+            >
+              <Plus size={16} /> Novo Cliente
+            </button>
+          </div>
         }
       />
 
+      {avisoImport && <div className="alert-success">{avisoImport}</div>}
       {erro && !aberto && <div className="alert-error">{erro}</div>}
 
-      <div className="toolbar">
+      <div className="relative max-w-md">
+        <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
         <input
-          className="search-input"
           type="search"
-          placeholder="Buscar por nome, CPF/CNPJ, telefone ou e-mail"
           value={busca}
           onChange={(e) => setBusca(e.target.value)}
-          aria-label="Buscar clientes"
+          placeholder="Buscar por nome, placa ou telefone…"
+          className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-white border border-slate-200 text-sm shadow-sm focus:outline-none focus:border-emerald-500"
         />
       </div>
 
       {isLoading ? (
-        <SkeletonCards />
+        <SkeletonCards count={6} />
       ) : filtrados.length === 0 ? (
         <EmptyState
           icon={<Users size={28} />}
-          title={clientes.length === 0 ? 'Nenhum cliente ainda' : 'Nada encontrado'}
+          title={busca ? 'Nenhum cliente encontrado' : 'Nenhum cliente cadastrado ainda'}
           description={
-            clientes.length === 0
-              ? 'Cadastre o primeiro cliente para poder registrar veículos, orçamentos e ordens de serviço.'
-              : 'Nenhum cliente corresponde à busca. Tente outro termo.'
+            busca
+              ? 'Tente outro nome, placa ou telefone.'
+              : 'Cadastre o primeiro cliente ou importe sua planilha Excel/CSV.'
           }
           action={
-            clientes.length === 0 ? (
-              <button className="btn-primary" onClick={() => abrir(null)}>Novo cliente</button>
-            ) : undefined
+            !busca && (
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-sm"
+                onClick={() => abrir(null)}
+              >
+                <Plus size={16} /> Novo Cliente
+              </button>
+            )
           }
         />
       ) : (
-        <div className="grid-cards">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {filtrados.map((cliente) => (
-            <article key={cliente.id} className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.0625rem' }}>{cliente.name}</h3>
-                  {cliente.cpf_cnpj && (
-                    <p style={{ margin: '0.25rem 0 0', color: 'var(--text-secondary)', fontSize: '0.8125rem' }}>
-                      {cliente.cpf_cnpj}
-                    </p>
-                  )}
+            <div
+              key={cliente.id}
+              className="bg-white border-0 shadow-lg rounded-lg p-5 flex flex-col justify-between gap-3"
+            >
+              <div>
+                <div className="flex items-start justify-between gap-2 mb-2">
+                  <h3 className="text-base font-bold text-slate-900 m-0">{cliente.name}</h3>
+                  <div className="flex items-center gap-1">
+                    {cliente.phone && (
+                      <a
+                        href={whatsappUrl(
+                          cliente.phone,
+                          `Olá ${cliente.name}! Tudo bem? Aqui é da Bruno Lava Car — Estética Automotiva.`,
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50"
+                        title="Conversar no WhatsApp"
+                      >
+                        <MessageCircle size={16} />
+                      </a>
+                    )}
+                    <button
+                      type="button"
+                      className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
+                      onClick={() => abrir(cliente)}
+                      aria-label={`Editar ${cliente.name}`}
+                    >
+                      <Pencil size={16} />
+                    </button>
+                    <button
+                      type="button"
+                      className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
+                      onClick={() => confirmarExclusao(cliente)}
+                      aria-label={`Excluir ${cliente.name}`}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
                 </div>
-                <div className="card-actions">
-                  <button className="icon-btn" onClick={() => abrir(cliente)} aria-label={`Editar ${cliente.name}`}>
-                    <Pencil size={16} />
-                  </button>
-                  <button className="icon-btn danger" onClick={() => confirmarExclusao(cliente)} aria-label={`Excluir ${cliente.name}`}>
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
 
-              <div style={{ marginTop: '0.875rem', display: 'flex', flexDirection: 'column', gap: '0.375rem', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Phone size={14} /> {cliente.phone || 'Telefone não informado'}
-                </span>
-                <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  <Mail size={14} /> {cliente.email || 'E-mail não informado'}
-                </span>
+                {cliente.phone && (
+                  <p className="text-xs text-slate-600 flex items-center gap-1.5 m-0 mb-2">
+                    <Phone size={13} className="text-slate-400" />
+                    {cliente.phone}
+                  </p>
+                )}
+
+                {cliente.vehicles && cliente.vehicles.length > 0 && (
+                  <div className="space-y-1.5 mt-2">
+                    {cliente.vehicles.map((v) => (
+                      <div
+                        key={v.id}
+                        className="flex flex-wrap items-center gap-1.5 text-xs bg-slate-50 border border-slate-200 rounded-md px-2.5 py-1.5"
+                      >
+                        <Car size={13} className="text-emerald-600 shrink-0" />
+                        <span className="font-semibold text-slate-800">
+                          {[v.brand, v.model].filter(Boolean).join(' ') || 'Veículo'}
+                        </span>
+                        <span className="px-1.5 py-0.5 rounded bg-neutral-950 text-amber-400 font-mono text-[11px] font-bold">
+                          {v.plate}
+                        </span>
+                        {v.color && <span className="text-slate-500">{v.color}</span>}
+                        {v.porte && <span className="text-slate-400">• {v.porte}</span>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {cliente.notes && (
+                  <p className="text-xs text-slate-500 mt-2.5 mb-0 line-clamp-2">{cliente.notes}</p>
+                )}
               </div>
-            </article>
+            </div>
           ))}
         </div>
       )}
 
       {aberto && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label={editando ? 'Editar cliente' : 'Novo cliente'}>
-          <div className="card modal">
-            <h2>{editando ? 'Editar cliente' : 'Novo cliente'}</h2>
+        <div className="modal-backdrop" role="dialog" aria-modal="true">
+          <div className="modal-content">
+            <h2 style={{ marginTop: 0 }}>
+              {editando ? 'Editar cliente' : 'Novo cliente e veículo'}
+            </h2>
             {erro && <div className="alert-error">{erro}</div>}
 
             <form onSubmit={enviar}>
               <div className="form-grid">
                 <div className="field full">
-                  <label htmlFor="name">Nome *</label>
-                  <input id="name" name="name" defaultValue={editando?.name} required />
+                  <label htmlFor="c-name">Nome *</label>
+                  <input id="c-name" name="name" defaultValue={editando?.name} required />
                 </div>
-                <div className="field">
-                  <label htmlFor="cpf_cnpj">CPF / CNPJ</label>
-                  <input id="cpf_cnpj" name="cpf_cnpj" defaultValue={editando?.cpf_cnpj ?? ''} />
-                </div>
-                <div className="field">
-                  <label htmlFor="phone">Telefone</label>
-                  <input id="phone" name="phone" defaultValue={editando?.phone ?? ''} />
-                </div>
+
                 <div className="field full">
-                  <label htmlFor="email">E-mail</label>
-                  <input id="email" name="email" type="email" defaultValue={editando?.email ?? ''} />
+                  <label htmlFor="c-phone">Telefone / WhatsApp</label>
+                  <input
+                    id="c-phone"
+                    name="phone"
+                    defaultValue={editando?.phone ?? ''}
+                    placeholder="(48) 99999-9999"
+                  />
                 </div>
+
+                {!editando && (
+                  <>
+                    <div className="field">
+                      <label htmlFor="v-model">Veículo (Modelo/Marca)</label>
+                      <input
+                        id="v-model"
+                        name="vehicle_model"
+                        placeholder="Ex: Honda Civic"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="v-plate">Placa</label>
+                      <input
+                        id="v-plate"
+                        name="vehicle_plate"
+                        placeholder="ABC1D23"
+                        className="uppercase"
+                      />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="v-color">Cor</label>
+                      <input id="v-color" name="vehicle_color" placeholder="Ex: Preto" />
+                    </div>
+                    <div className="field">
+                      <label htmlFor="v-porte">Porte</label>
+                      <select id="v-porte" name="vehicle_porte" defaultValue="">
+                        <option value="">Selecione…</option>
+                        {PORTES.map((p) => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+
                 <div className="field full">
-                  <label htmlFor="address">Endereço</label>
-                  <input id="address" name="address" defaultValue={editando?.address ?? ''} />
-                </div>
-                <div className="field full">
-                  <label htmlFor="notes">Observações</label>
-                  <textarea id="notes" name="notes" rows={3} defaultValue={editando?.notes ?? ''} />
+                  <label htmlFor="c-notes">Observações</label>
+                  <textarea
+                    id="c-notes"
+                    name="notes"
+                    rows={2}
+                    defaultValue={editando?.notes ?? ''}
+                  />
                 </div>
               </div>
 
               <div className="form-actions">
-                <button type="button" className="btn-secondary" onClick={fechar}>Cancelar</button>
+                <button type="button" className="btn-secondary" onClick={fechar}>
+                  Cancelar
+                </button>
                 <button type="submit" className="btn-primary" disabled={salvar.isPending}>
                   {salvar.isPending ? 'Salvando…' : 'Salvar'}
                 </button>
@@ -204,7 +412,7 @@ const Clients = () => {
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 };
 

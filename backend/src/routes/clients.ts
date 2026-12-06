@@ -43,26 +43,126 @@ function extrairCampos(body: unknown): DadosCliente {
 router.get('/', async (req, res) => {
   const clients = await prisma.client.findMany({
     where: { company_id: empresaDaRequisicao(req) },
+    include: {
+      vehicles: { orderBy: { plate: 'asc' } },
+    },
     orderBy: { name: 'asc' },
   });
   res.json(clients);
 });
 
 router.post('/', async (req, res) => {
+  const companyId = empresaDaRequisicao(req);
   const dados = extrairCampos(req.body);
 
   if (!dados.name) {
     return res.status(400).json({ error: 'O nome do cliente é obrigatório.' });
   }
 
+  const veiculoBruto = (req.body as Record<string, unknown>)?.vehicle as
+    | Record<string, unknown>
+    | undefined;
+  const placaBruta =
+    typeof veiculoBruto?.plate === 'string'
+      ? veiculoBruto.plate.trim().toUpperCase().replace(/[^A-Z0-9]/g, '')
+      : '';
+
   try {
-    const client = await prisma.client.create({
-      data: { ...dados, name: dados.name, company_id: empresaDaRequisicao(req) },
+    const client = await prisma.$transaction(async (tx) => {
+      const criado = await tx.client.create({
+        data: { ...dados, name: dados.name!, company_id: companyId },
+      });
+
+      if (placaBruta) {
+        await tx.vehicle.create({
+          data: {
+            company_id: companyId,
+            client_id: criado.id,
+            plate: placaBruta,
+            model: typeof veiculoBruto?.model === 'string' ? veiculoBruto.model.trim() || null : null,
+            brand: typeof veiculoBruto?.brand === 'string' ? veiculoBruto.brand.trim() || null : null,
+            color: typeof veiculoBruto?.color === 'string' ? veiculoBruto.color.trim() || null : null,
+            porte: typeof veiculoBruto?.porte === 'string' ? veiculoBruto.porte.trim() || null : null,
+          },
+        });
+      }
+
+      return tx.client.findUnique({
+        where: { id: criado.id },
+        include: { vehicles: true },
+      });
     });
     res.status(201).json(client);
   } catch (error) {
     res.status(400).json({ error: 'Não foi possível cadastrar o cliente.' });
   }
+});
+
+router.post('/import', async (req, res) => {
+  const companyId = empresaDaRequisicao(req);
+  const linhas = Array.isArray(req.body?.rows) ? req.body.rows : [];
+  if (linhas.length === 0) {
+    return res.status(400).json({ error: 'Nenhuma linha encontrada para importar.' });
+  }
+
+  let importados = 0;
+  let ignorados = 0;
+
+  for (const linha of linhas) {
+    if (typeof linha !== 'object' || linha === null) {
+      ignorados++;
+      continue;
+    }
+    const r = linha as Record<string, unknown>;
+    const nome = typeof r.name === 'string' ? r.name.trim() : '';
+    if (!nome) {
+      ignorados++;
+      continue;
+    }
+
+    const telefone = typeof r.phone === 'string' ? r.phone.trim() || null : null;
+    const observacoes = typeof r.notes === 'string' ? r.notes.trim() || null : null;
+    const placa =
+      typeof r.plate === 'string' ? r.plate.trim().toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+    const modelo = typeof r.vehicle === 'string' ? r.vehicle.trim() || null : null;
+    const cor = typeof r.color === 'string' ? r.color.trim() || null : null;
+    const porte = typeof r.porte === 'string' ? r.porte.trim() || null : null;
+
+    try {
+      await prisma.$transaction(async (tx) => {
+        const cliente = await tx.client.create({
+          data: {
+            company_id: companyId,
+            name: nome,
+            phone: telefone,
+            notes: observacoes,
+          },
+        });
+        if (placa) {
+          const existePlaca = await tx.vehicle.findUnique({
+            where: { company_id_plate: { company_id: companyId, plate: placa } },
+          });
+          if (!existePlaca) {
+            await tx.vehicle.create({
+              data: {
+                company_id: companyId,
+                client_id: cliente.id,
+                plate: placa,
+                model: modelo,
+                color: cor,
+                porte,
+              },
+            });
+          }
+        }
+      });
+      importados++;
+    } catch {
+      ignorados++;
+    }
+  }
+
+  res.json({ imported: importados, skipped: ignorados });
 });
 
 router.put('/:id', async (req, res) => {

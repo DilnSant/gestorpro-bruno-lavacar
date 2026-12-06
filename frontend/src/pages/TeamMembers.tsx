@@ -1,0 +1,275 @@
+import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Edit, Plus, Trash2, UserCheck, X } from 'lucide-react';
+import { api, type TeamMember } from '../lib/api';
+import EmptyState from '../components/EmptyState';
+import { SkeletonRows } from '../components/Skeleton';
+
+const FUNCOES = ['Lavador', 'Polidor', 'Detalhador', 'Higienizador', 'Gerente'];
+
+const TeamMembers = () => {
+  const queryClient = useQueryClient();
+  const [modalAberto, setModalAberto] = useState(false);
+  const [editandoId, setEditandoId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [role, setRole] = useState('Lavador');
+  const [phone, setPhone] = useState('');
+  const [commission, setCommission] = useState('0');
+  const [active, setActive] = useState(true);
+  const [erro, setErro] = useState('');
+
+  const { data: membros = [], isLoading } = useQuery({
+    queryKey: ['team'],
+    queryFn: () => api.get<TeamMember[]>('/api/team'),
+  });
+
+  const salvar = useMutation({
+    mutationFn: (payload: Record<string, unknown>) =>
+      editandoId ? api.put(`/api/team/${editandoId}`, payload) : api.post('/api/team', payload),
+    onSuccess: () => {
+      setErro('');
+      setModalAberto(false);
+      queryClient.invalidateQueries({ queryKey: ['team'] });
+    },
+    onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível salvar.'),
+  });
+
+  const alternarAtivo = useMutation({
+    mutationFn: (m: TeamMember) => api.put(`/api/team/${m.id}`, { active: !m.active }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team'] }),
+  });
+
+  const excluir = useMutation({
+    mutationFn: (id: string) => api.delete(`/api/team/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team'] }),
+  });
+
+  const abrirNovo = () => {
+    setEditandoId(null);
+    setName('');
+    setRole('Lavador');
+    setPhone('');
+    setCommission('0');
+    setActive(true);
+    setErro('');
+    setModalAberto(true);
+  };
+
+  const abrirEditar = (m: TeamMember) => {
+    setEditandoId(m.id);
+    setName(m.name);
+    setRole(m.role);
+    setPhone(m.phone ?? '');
+    setCommission(String(m.commission_percent));
+    setActive(m.active);
+    setErro('');
+    setModalAberto(true);
+  };
+
+  const enviar = (e: React.FormEvent) => {
+    e.preventDefault();
+    salvar.mutate({
+      name,
+      role,
+      phone: phone || null,
+      commission_percent: Number(commission) || 0,
+      active,
+    });
+  };
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-slate-900 m-0">
+            Equipe / Responsáveis
+          </h1>
+          <p className="text-sm text-slate-500 mt-1 mb-0">
+            Lavadores, polidores, detalhadores e higienizadores da Bruno Lava Car.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={abrirNovo}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm"
+        >
+          <Plus size={18} /> Novo Responsável
+        </button>
+      </div>
+
+      {erro && <div className="alert-error">{erro}</div>}
+
+      <div className="bg-white border-0 shadow-lg rounded-lg p-5">
+        {isLoading ? (
+          <SkeletonRows count={4} />
+        ) : membros.length === 0 ? (
+          <EmptyState
+            icon={<UserCheck size={28} />}
+            title="Nenhum responsável cadastrado"
+            description="Cadastre sua equipe de lavadores e detalhadores para atribuir às OS e calcular comissões."
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <th className="py-2.5 px-3">Nome</th>
+                  <th className="py-2.5 px-3">Função</th>
+                  <th className="py-2.5 px-3">Telefone</th>
+                  <th className="py-2.5 px-3">Comissão (%)</th>
+                  <th className="py-2.5 px-3">Ativo</th>
+                  <th className="py-2.5 px-3 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody>
+                {membros.map((m) => (
+                  <tr key={m.id} className="border-b border-slate-100 hover:bg-slate-50">
+                    <td className="py-3 px-3 font-semibold text-slate-900">{m.name}</td>
+                    <td className="py-3 px-3 text-slate-600">{m.role}</td>
+                    <td className="py-3 px-3 text-slate-600">{m.phone || '—'}</td>
+                    <td className="py-3 px-3 font-bold text-amber-600">{m.commission_percent}%</td>
+                    <td className="py-3 px-3">
+                      <button
+                        type="button"
+                        onClick={() => alternarAtivo.mutate(m)}
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                          m.active
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {m.active ? 'Ativo' : 'Inativo'}
+                      </button>
+                    </td>
+                    <td className="py-3 px-3">
+                      <div className="flex justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => abrirEditar(m)}
+                          className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100"
+                        >
+                          <Edit size={16} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`Remover ${m.name}?`)) excluir.mutate(m.id);
+                          }}
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {modalAberto && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl w-full max-w-md p-6">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-bold text-slate-900 m-0">
+                {editandoId ? 'Editar Responsável' : 'Novo Responsável'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setModalAberto(false)}
+                className="text-slate-400 hover:text-slate-700"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={enviar} className="space-y-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Nome *</label>
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">Função *</label>
+                <select
+                  value={role}
+                  onChange={(e) => setRole(e.target.value)}
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                >
+                  {FUNCOES.map((f) => (
+                    <option key={f} value={f}>
+                      {f}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Telefone
+                  </label>
+                  <input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="(48) 99999-9999"
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    Comissão (%)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    value={commission}
+                    onChange={(e) => setCommission(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+                  />
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={active}
+                  onChange={(e) => setActive(e.target.checked)}
+                />
+                Responsável ativo
+              </label>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setModalAberto(false)}
+                  className="btn-secondary"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={salvar.isPending}
+                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm"
+                >
+                  {salvar.isPending ? 'Salvando…' : 'Salvar'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default TeamMembers;

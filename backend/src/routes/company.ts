@@ -8,7 +8,19 @@ const router = Router();
 
 // `name` e `primary_color` são obrigatórios no schema (o segundo tem default) e
 // não aceitam null; os demais são opcionais e podem ser limpos.
-const CAMPOS_OPCIONAIS = ['logo_url', 'phone', 'email', 'address', 'cnpj', 'domain'] as const;
+const CAMPOS_OPCIONAIS = [
+  'logo_url',
+  'phone',
+  'email',
+  'address',
+  'cnpj',
+  'domain',
+  'slogan',
+  'city_state',
+  'website',
+  'instagram',
+  'facebook',
+] as const;
 
 type DadosEmpresa = { name?: string; primary_color?: string } & Partial<
   Record<(typeof CAMPOS_OPCIONAIS)[number], string | null>
@@ -158,6 +170,7 @@ router.get('/dashboard', async (req, res) => {
         where: { company_id: companyId },
         orderBy: { createdAt: 'desc' },
         take: 5,
+        include: { responsibles: { include: { team_member: true } } },
       }),
       prisma.serviceOrder.aggregate({
         where: {
@@ -180,6 +193,10 @@ router.get('/dashboard', async (req, res) => {
       order_number: os.order_number,
       client_name: os.client_name_snapshot,
       vehicle_info: `${os.vehicle_plate_snapshot} - ${os.vehicle_desc_snapshot}`,
+      vehicle_plate: os.vehicle_plate_snapshot,
+      vehicle_desc: os.vehicle_desc_snapshot,
+      vehicle_color: os.vehicle_color_snapshot,
+      responsibles: os.responsibles.map((r) => r.team_member.name),
       status: os.status,
       entry_date: os.entry_date,
       total_amount: paraReais(os.total_amount_cents),

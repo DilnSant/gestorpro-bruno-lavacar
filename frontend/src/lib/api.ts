@@ -84,6 +84,8 @@ export const api = {
     requisicao<T>(caminho, { method: 'POST', body: corpo === undefined ? undefined : JSON.stringify(corpo) }),
   put: <T>(caminho: string, corpo: unknown) =>
     requisicao<T>(caminho, { method: 'PUT', body: JSON.stringify(corpo) }),
+  patch: <T>(caminho: string, corpo: unknown) =>
+    requisicao<T>(caminho, { method: 'PATCH', body: JSON.stringify(corpo) }),
   delete: (caminho: string) => requisicao<void>(caminho, { method: 'DELETE' }),
 
   upload: async (arquivos: FileList | File[]) => {
@@ -136,8 +138,44 @@ export type ArquivoEnviado = {
 
 export type Item = {
   type: 'service' | 'part';
+  catalog_item_id?: string | null;
   description: string;
   quantity: number;
   unit_price: number;
   total: number;
 };
+
+export type TeamMember = {
+  id: string;
+  name: string;
+  role: string;
+  phone: string | null;
+  commission_percent: number;
+  active: boolean;
+};
+
+export type CatalogItem = {
+  id: string;
+  name: string;
+  type: 'servico' | 'produto';
+  category: string;
+  description: string | null;
+  unit_price: number;
+  unit_price_cents: number;
+  stock_quantity: number;
+  active: boolean;
+};
+
+export type DocumentResponsible = {
+  id: string;
+  name: string;
+  role: string;
+  commission_percent: number;
+};
+
+export function whatsappUrl(telefone: string | null | undefined, mensagem: string): string {
+  const digitos = (telefone ?? '').replace(/\D/g, '');
+  const numero = digitos.startsWith('55') ? digitos : digitos ? `55${digitos}` : '';
+  const texto = encodeURIComponent(mensagem);
+  return numero ? `https://wa.me/${numero}?text=${texto}` : `https://wa.me/?text=${texto}`;
+}

@@ -6,7 +6,7 @@
 // aqui: `role` nunca é lido do corpo de uma requisição, só atribuído a partir
 // desta lista.
 
-export const PAPEIS = ['admin', 'owner'] as const;
+export const PAPEIS = ['admin', 'owner', 'funcionario'] as const;
 export type Papel = (typeof PAPEIS)[number];
 
 /** Papel de quem se cadastra: dono da própria oficina. */

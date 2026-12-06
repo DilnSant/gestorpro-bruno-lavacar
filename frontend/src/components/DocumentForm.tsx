@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { api, formatarMoeda, lerItens, type Item } from '../lib/api';
+import { api, formatarMoeda, lerItens, type CatalogItem, type Item, type TeamMember } from '../lib/api';
 import ItemsEditor from './ItemsEditor';
 
-// Ordem de serviço e orçamento têm a mesma estrutura de formulário: cliente,
-// veículo, situação, datas, itens e resumo financeiro. O que muda são os status
-// disponíveis, os rótulos das datas e o endpoint.
-
-type Cliente = { id: string; name: string };
-type Veiculo = { id: string; client_id: string; plate: string; brand?: string; model?: string };
+type Cliente = { id: string; name: string; phone?: string | null };
+type Veiculo = {
+  id: string;
+  client_id: string;
+  plate: string;
+  brand?: string | null;
+  model?: string | null;
+  color?: string | null;
+  porte?: string | null;
+};
 
 export type DocumentoBase = {
   id?: string;
@@ -18,12 +22,16 @@ export type DocumentoBase = {
   status?: string;
   description?: string | null;
   notes?: string | null;
+  checklist_avarias?: string | null;
+  payment_method?: string | null;
+  entry_time?: string | null;
   items?: string | null;
   discount?: number;
   entry_date?: string | null;
   estimated_date?: string | null;
   completion_date?: string | null;
   valid_until?: string | null;
+  responsibles?: { id: string; name: string; role: string }[];
 };
 
 type CampoData = { name: string; label: string };
@@ -33,6 +41,7 @@ type Props = {
   documento?: DocumentoBase | null;
   statusOpcoes: { value: string; label: string }[];
   camposData: CampoData[];
+  mostrarResponsaveis?: boolean;
   somenteLeitura?: boolean;
   aviso?: string;
   onSalvar: (dados: Record<string, unknown>) => Promise<unknown>;
@@ -47,6 +56,7 @@ const DocumentForm = ({
   documento,
   statusOpcoes,
   camposData,
+  mostrarResponsaveis = false,
   somenteLeitura = false,
   aviso,
   onSalvar,
@@ -59,6 +69,12 @@ const DocumentForm = ({
   const [status, setStatus] = useState(documento?.status ?? statusOpcoes[0]?.value ?? '');
   const [description, setDescription] = useState(documento?.description ?? '');
   const [notes, setNotes] = useState(documento?.notes ?? '');
+  const [checklistAvarias, setChecklistAvarias] = useState(documento?.checklist_avarias ?? '');
+  const [paymentMethod, setPaymentMethod] = useState(documento?.payment_method ?? 'Pendente');
+  const [entryTime, setEntryTime] = useState(documento?.entry_time ?? '');
+  const [responsibleIds, setResponsibleIds] = useState<string[]>(
+    () => documento?.responsibles?.map((r) => r.id) ?? [],
+  );
   const [discount, setDiscount] = useState(documento?.discount ?? 0);
   const [items, setItems] = useState<Item[]>(() => lerItens(documento?.items));
   const [datas, setDatas] = useState<Record<string, string>>(() =>
@@ -78,6 +94,23 @@ const DocumentForm = ({
     queryKey: ['vehicles'],
     queryFn: () => api.get<Veiculo[]>('/api/vehicles'),
   });
+
+  const { data: catalogo = [] } = useQuery({
+    queryKey: ['catalog'],
+    queryFn: () => api.get<CatalogItem[]>('/api/catalog'),
+  });
+
+  const { data: equipe = [] } = useQuery({
+    queryKey: ['team', 'active'],
+    queryFn: () => api.get<TeamMember[]>('/api/team?active=true'),
+    enabled: mostrarResponsaveis,
+  });
+
+  const alternarResponsavel = (id: string) => {
+    setResponsibleIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id],
+    );
+  };
 
   // O veículo é sempre escolhido dentro do cliente selecionado — evita a
   // combinação inválida que o servidor recusaria.
@@ -117,6 +150,10 @@ const DocumentForm = ({
         status,
         description,
         notes,
+        checklist_avarias: checklistAvarias,
+        payment_method: paymentMethod,
+        entry_time: entryTime || null,
+        ...(mostrarResponsaveis ? { responsible_ids: responsibleIds } : {}),
         discount: Number(discount) || 0,
         items,
         ...Object.fromEntries(camposData.map((c) => [c.name, datas[c.name] || null])),
@@ -205,19 +242,96 @@ const DocumentForm = ({
             </div>
           ))}
 
-          <div className="field full">
-            <label htmlFor="description">Descrição do serviço</label>
-            <textarea
-              id="description"
-              rows={3}
-              value={description ?? ''}
-              onChange={(e) => setDescription(e.target.value)}
+          <div className="field">
+            <label htmlFor="payment_method">Forma de Pagamento</label>
+            <select
+              id="payment_method"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
               disabled={somenteLeitura}
-              placeholder="O que o cliente relatou e o que será feito"
+            >
+              <option value="Pendente">Pendente</option>
+              <option value="PIX">PIX</option>
+              <option value="Dinheiro">Dinheiro</option>
+              <option value="Cartão Crédito">Cartão Crédito</option>
+              <option value="Cartão Débito">Cartão Débito</option>
+            </select>
+          </div>
+
+          <div className="field">
+            <label htmlFor="entry_time">Hora de Entrada</label>
+            <input
+              id="entry_time"
+              type="time"
+              value={entryTime}
+              onChange={(e) => setEntryTime(e.target.value)}
+              disabled={somenteLeitura}
             />
           </div>
 
-          <ItemsEditor items={items} onChange={setItems} disabled={somenteLeitura} />
+          <div className="field full">
+            <label htmlFor="checklist_avarias">Checklist de Entrada / Avarias / Pertences</label>
+            <textarea
+              id="checklist_avarias"
+              rows={2}
+              value={checklistAvarias}
+              onChange={(e) => setChecklistAvarias(e.target.value)}
+              disabled={somenteLeitura}
+              placeholder="Ex: Risco no para-choque traseiro, tapetes completos, sem estepe..."
+            />
+          </div>
+
+          <div className="field full">
+            <label htmlFor="description">Observações / Descrição do Serviço</label>
+            <textarea
+              id="description"
+              rows={2}
+              value={description ?? ''}
+              onChange={(e) => setDescription(e.target.value)}
+              disabled={somenteLeitura}
+              placeholder="O que o cliente solicitou"
+            />
+          </div>
+
+          {mostrarResponsaveis && (
+            <div className="field full">
+              <label>Equipe Responsável (Lavadores / Detalhadores)</label>
+              {equipe.length === 0 ? (
+                <p className="text-xs text-slate-500 m-0">
+                  Nenhum responsável ativo cadastrado. Cadastre em Equipe / Lavadores.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-3 mt-1">
+                  {equipe.map((membro) => (
+                    <label
+                      key={membro.id}
+                      className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-sm cursor-pointer ${
+                        responsibleIds.includes(membro.id)
+                          ? 'bg-emerald-50 border-emerald-400 text-emerald-900 font-semibold'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={responsibleIds.includes(membro.id)}
+                        onChange={() => alternarResponsavel(membro.id)}
+                        disabled={somenteLeitura}
+                      />
+                      <span>{membro.name}</span>
+                      <span className="text-xs text-slate-400">({membro.role})</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <ItemsEditor
+            items={items}
+            onChange={setItems}
+            disabled={somenteLeitura}
+            catalogItems={catalogo}
+          />
 
           <div className="field">
             <label htmlFor="discount">Desconto (R$)</label>

@@ -16,7 +16,21 @@ const router = Router();
 router.use(rotaDaEmpresa);
 
 const CAMPOS_DATA = ['entry_date', 'estimated_date', 'completion_date'] as const;
-const COM_ITENS = { items: { orderBy: { position: 'asc' } } } as const;
+const COM_ITENS = {
+  items: { orderBy: { position: 'asc' } },
+  responsibles: { include: { team_member: true } },
+} as const;
+
+async function filtrarResponsaveis(rawIds: unknown, companyId: string): Promise<string[] | null> {
+  if (!Array.isArray(rawIds)) return null;
+  const ids = rawIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0);
+  if (ids.length === 0) return [];
+  const validos = await prisma.teamMember.findMany({
+    where: { id: { in: ids }, company_id: companyId },
+    select: { id: true },
+  });
+  return validos.map((m) => m.id);
+}
 
 router.get('/', async (req, res) => {
   const ordens = await prisma.serviceOrder.findMany({
@@ -54,6 +68,8 @@ router.post('/', async (req, res) => {
   const resultado = processarItens(body.items, body.discount);
   if ('erro' in resultado) return res.status(400).json({ error: resultado.erro });
 
+  const responsaveisIds = await filtrarResponsaveis(body.responsible_ids, empresaDaRequisicao(req));
+
   // Duas requisições simultâneas podem calcular o mesmo número. O @@unique
   // transforma isso em P2002 e o retry pega o número seguinte.
   for (let tentativa = 0; tentativa < 3; tentativa++) {
@@ -71,6 +87,13 @@ router.post('/', async (req, res) => {
           items: {
             create: resultado.itens.map((item) => ({ ...item, company_id: empresaDaRequisicao(req) })),
           },
+          ...(responsaveisIds && responsaveisIds.length > 0
+            ? {
+                responsibles: {
+                  create: responsaveisIds.map((id) => ({ team_member_id: id })),
+                },
+              }
+            : {}),
         },
         include: COM_ITENS,
       });
@@ -121,6 +144,11 @@ router.put('/:id', async (req, res) => {
     Object.assign(dados, itensNovos.totais);
   }
 
+  const responsaveisIds =
+    body.responsible_ids !== undefined
+      ? await filtrarResponsaveis(body.responsible_ids, empresaDaRequisicao(req))
+      : null;
+
   // Troca de itens e totais na mesma transação: sem isso, uma falha ao inserir os
   // novos itens deixaria os totais já gravados sem os itens que os justificam.
   const ordem = await prisma.$transaction(async (tx) => {
@@ -134,6 +162,17 @@ router.put('/:id', async (req, res) => {
         })),
       });
     }
+    if (responsaveisIds !== null) {
+      await tx.serviceOrderResponsible.deleteMany({ where: { service_order_id: atual.id } });
+      if (responsaveisIds.length > 0) {
+        await tx.serviceOrderResponsible.createMany({
+          data: responsaveisIds.map((id) => ({
+            service_order_id: atual.id,
+            team_member_id: id,
+          })),
+        });
+      }
+    }
     return tx.serviceOrder.update({
       where: { id: atual.id },
       data: dados,
@@ -142,6 +181,29 @@ router.put('/:id', async (req, res) => {
   });
 
   res.json(serializarDocumento(ordem));
+});
+
+router.patch('/:id/status', async (req, res) => {
+  const status = typeof req.body?.status === 'string' ? req.body.status : '';
+  if (!STATUS_OS.includes(status as (typeof STATUS_OS)[number])) {
+    return res.status(400).json({ error: 'Situação inválida.' });
+  }
+
+  const atual = await prisma.serviceOrder.findFirst({
+    where: { id: req.params.id, company_id: empresaDaRequisicao(req) },
+  });
+  if (!atual) return res.status(404).json({ error: 'Ordem de serviço não encontrada.' });
+
+  const atualizada = await prisma.serviceOrder.update({
+    where: { id: atual.id },
+    data: {
+      status,
+      ...(status === 'completed' && !atual.completion_date ? { completion_date: new Date() } : {}),
+    },
+    include: COM_ITENS,
+  });
+
+  res.json(serializarDocumento(atualizada));
 });
 
 router.delete('/:id', async (req, res) => {

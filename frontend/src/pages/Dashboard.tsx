@@ -1,14 +1,11 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, CheckCircle, DollarSign, Users, Wrench } from 'lucide-react';
-import { api, formatarData, formatarMoeda } from '../lib/api';
-import PageHeader from '../components/PageHeader';
+import { Clock, Droplets, CheckCircle2, Plus, Sparkles } from 'lucide-react';
+import { api, formatarMoeda } from '../lib/api';
 import StatusBadge from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 
-// Todos os números vêm do backend, calculados no banco. A versão anterior desta
-// tela exibia valores fixos escritos no código ("12 OS abertas", "R$ 15.420,00").
 type Resumo = {
   open_orders: number;
   completed_this_month: number;
@@ -20,6 +17,10 @@ type Resumo = {
     order_number: string;
     client_name: string | null;
     vehicle_info: string | null;
+    vehicle_plate?: string;
+    vehicle_desc?: string;
+    vehicle_color?: string | null;
+    responsibles?: string[];
     status: string;
     entry_date: string | null;
     total_amount: number;
@@ -32,34 +33,30 @@ const Dashboard = () => {
     queryFn: () => api.get<Resumo>('/api/company/dashboard'),
   });
 
-  const cartoes = [
-    {
-      title: 'OS abertas',
-      value: data ? String(data.open_orders) : '—',
-      icon: <Activity size={22} color="var(--primary-color)" />,
-    },
-    {
-      title: 'Concluídas no mês',
-      value: data ? String(data.completed_this_month) : '—',
-      icon: <CheckCircle size={22} color="var(--status-completed)" />,
-    },
-    {
-      title: 'Receita do mês',
-      value: data ? formatarMoeda(data.revenue_this_month) : '—',
-      icon: <DollarSign size={22} color="var(--status-completed)" />,
-    },
-    {
-      title: 'Total de clientes',
-      value: data ? String(data.total_clients) : '—',
-      icon: <Users size={22} color="var(--text-secondary)" />,
-    },
-  ];
-
-  const porStatus = Object.entries(data?.by_status ?? {}).filter(([, qtd]) => qtd > 0);
+  const aguardando = (data?.by_status?.pending ?? 0) + (data?.by_status?.waiting_parts ?? 0);
+  const emAndamento = data?.by_status?.in_progress ?? 0;
+  const finalizadas = (data?.by_status?.completed ?? 0) + (data?.by_status?.delivered ?? 0);
 
   return (
-    <>
-      <PageHeader title="Painel" subtitle="Como está a oficina hoje" />
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-extrabold text-slate-900 m-0">
+            Bruno Lava Car — Painel Operacional
+          </h1>
+          <p className="text-sm text-slate-500 mt-1 mb-0">
+            Acompanhamento em tempo real da fila, box de lavagem e entregas do dia.
+          </p>
+        </div>
+
+        <Link
+          to="/ordens-servico/new"
+          className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm shadow-md transition-colors"
+        >
+          <Plus size={18} />
+          Nova OS
+        </Link>
+      </div>
 
       {error && (
         <div className="alert-error">
@@ -67,83 +64,129 @@ const Dashboard = () => {
         </div>
       )}
 
-      <div className="grid-stats">
-        {cartoes.map((cartao) => (
-          <div key={cartao.title} className="card" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-            <div style={{ padding: '0.875rem', backgroundColor: 'var(--bg-color)', borderRadius: 'var(--radius-md)', display: 'flex' }}>
-              {cartao.icon}
-            </div>
-            <div>
-              <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.8125rem' }}>{cartao.title}</p>
-              <p style={{ margin: '0.125rem 0 0', fontSize: '1.5rem', fontWeight: 700 }}>
-                {isLoading ? <span className="skeleton" style={{ display: 'inline-block', width: '4rem', height: '1.25rem' }} /> : cartao.value}
-              </p>
-            </div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+        <div className="bg-white border-0 shadow-lg rounded-lg p-6 border-l-4 border-amber-500 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-amber-700 m-0">
+              Aguardando na Fila
+            </p>
+            <p className="text-5xl font-bold text-slate-900 mt-2 mb-0">
+              {isLoading ? '…' : aguardando}
+            </p>
           </div>
-        ))}
-      </div>
-
-      {porStatus.length > 0 && (
-        <div className="card" style={{ marginBottom: '2rem' }}>
-          <h3 style={{ marginTop: 0, marginBottom: '1rem', fontSize: '1rem' }}>Ordens por etapa</h3>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem' }}>
-            {porStatus.map(([status, quantidade]) => (
-              <div
-                key={status}
-                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.875rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}
-              >
-                <StatusBadge status={status} />
-                <strong>{quantidade}</strong>
-                <span style={{ color: 'var(--text-secondary)', fontSize: '0.8125rem' }}>
-                  {quantidade === 1 ? 'ordem' : 'ordens'}
-                </span>
-              </div>
-            ))}
+          <div className="p-3.5 rounded-xl bg-amber-100 text-amber-700">
+            <Clock size={28} />
           </div>
         </div>
-      )}
 
-      <div className="card">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
-          <h3 style={{ margin: 0, fontSize: '1rem' }}>Ordens de serviço recentes</h3>
-          <Link to="/service-orders" style={{ color: 'var(--primary-color)', fontSize: '0.875rem', fontWeight: 500 }}>
-            Ver todas
+        <div className="bg-white border-0 shadow-lg rounded-lg p-6 border-l-4 border-sky-500 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-sky-700 m-0">
+              Em Lavagem / Box
+            </p>
+            <p className="text-5xl font-bold text-slate-900 mt-2 mb-0">
+              {isLoading ? '…' : emAndamento}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-sky-100 text-sky-700">
+            <Droplets size={28} />
+          </div>
+        </div>
+
+        <div className="bg-white border-0 shadow-lg rounded-lg p-6 border-l-4 border-emerald-500 flex items-center justify-between">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-emerald-700 m-0">
+              Finalizadas
+            </p>
+            <p className="text-5xl font-bold text-slate-900 mt-2 mb-0">
+              {isLoading ? '…' : finalizadas}
+            </p>
+          </div>
+          <div className="p-3.5 rounded-xl bg-emerald-100 text-emerald-700">
+            <CheckCircle2 size={28} />
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white border-0 shadow-lg rounded-lg p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-base font-bold text-slate-900 m-0">Últimas Ordens de Serviço</h3>
+          <Link
+            to="/ordens-servico"
+            className="text-sm font-semibold text-emerald-600 hover:text-emerald-700"
+          >
+            Ver todas →
           </Link>
         </div>
 
         {isLoading ? (
-          <SkeletonRows count={3} />
+          <SkeletonRows count={4} />
         ) : !data || data.recent_orders.length === 0 ? (
           <EmptyState
-            icon={<Wrench size={28} />}
+            icon={<Sparkles size={28} />}
             title="Nenhuma ordem de serviço ainda"
-            description="Assim que a primeira OS for criada, ela aparece aqui com a situação atual."
-            action={<Link to="/service-orders/new" className="btn-primary">Criar a primeira OS</Link>}
+            description="Clique em + Nova OS para registrar o primeiro atendimento da Bruno Lava Car."
+            action={
+              <Link
+                to="/ordens-servico/new"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-sm"
+              >
+                <Plus size={16} /> Nova OS
+              </Link>
+            }
           />
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            {data.recent_orders.map((os) => (
-              <Link
-                key={os.id}
-                to={`/service-orders/${os.id}`}
-                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', flexWrap: 'wrap', padding: '0.875rem 1rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)' }}
-              >
-                <div>
-                  <strong>{os.order_number}</strong>
-                  <p style={{ margin: '0.25rem 0 0', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-                    {os.client_name ?? 'Cliente não informado'} · {os.vehicle_info ?? 'Veículo não informado'} · {formatarData(os.entry_date)}
-                  </p>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                  <StatusBadge status={os.status} />
-                  <span style={{ fontWeight: 600 }}>{formatarMoeda(os.total_amount)}</span>
-                </div>
-              </Link>
-            ))}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                  <th className="py-2.5 px-3">Nº</th>
+                  <th className="py-2.5 px-3">Cliente</th>
+                  <th className="py-2.5 px-3">Veículo / Placa / Cor</th>
+                  <th className="py-2.5 px-3">Responsáveis</th>
+                  <th className="py-2.5 px-3">Valor</th>
+                  <th className="py-2.5 px-3">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.recent_orders.slice(0, 5).map((os) => (
+                  <tr key={os.id} className="border-b border-slate-100 hover:bg-slate-50">
+                    <td className="py-3 px-3 font-mono font-bold text-slate-900">
+                      <Link to={`/ordens-servico/${os.id}`} className="hover:text-emerald-600">
+                        {os.order_number}
+                      </Link>
+                    </td>
+                    <td className="py-3 px-3 font-medium text-slate-800">{os.client_name}</td>
+                    <td className="py-3 px-3 text-slate-600">
+                      <span>{os.vehicle_desc || os.vehicle_info}</span>
+                      {os.vehicle_plate && (
+                        <span className="ml-2 px-1.5 py-0.5 rounded bg-slate-100 font-mono text-xs font-semibold text-slate-800">
+                          {os.vehicle_plate}
+                        </span>
+                      )}
+                      {os.vehicle_color && (
+                        <span className="ml-1.5 text-xs text-slate-400">({os.vehicle_color})</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-3 text-slate-600 text-xs">
+                      {os.responsibles && os.responsibles.length > 0
+                        ? os.responsibles.join(', ')
+                        : '—'}
+                    </td>
+                    <td className="py-3 px-3 font-bold text-amber-600">
+                      {formatarMoeda(os.total_amount)}
+                    </td>
+                    <td className="py-3 px-3">
+                      <StatusBadge status={os.status} />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>
-    </>
+    </div>
   );
 };
 

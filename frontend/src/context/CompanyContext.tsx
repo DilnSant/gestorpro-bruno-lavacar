@@ -12,6 +12,14 @@ export type Empresa = {
   name: string;
   logo_url: string | null;
   primary_color: string;
+  slogan?: string | null;
+  phone?: string | null;
+  email?: string | null;
+  address?: string | null;
+  city_state?: string | null;
+  website?: string | null;
+  instagram?: string | null;
+  facebook?: string | null;
 };
 
 export type Usuario = {

@@ -7,7 +7,7 @@ const router = Router();
 router.use(rotaDaEmpresa);
 
 // `plate` é obrigatória no schema e não aceita null; as demais são opcionais.
-const CAMPOS_TEXTO = ['brand', 'model', 'color', 'chassis'] as const;
+const CAMPOS_TEXTO = ['brand', 'model', 'color', 'porte', 'chassis', 'notes'] as const;
 const CAMPOS_NUMERO = ['year', 'km'] as const;
 
 type DadosVeiculo = {
@@ -16,7 +16,9 @@ type DadosVeiculo = {
   brand?: string | null;
   model?: string | null;
   color?: string | null;
+  porte?: string | null;
   chassis?: string | null;
+  notes?: string | null;
   year?: number | null;
   km?: number | null;
 };

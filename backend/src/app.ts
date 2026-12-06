@@ -12,6 +12,9 @@ import noteRoutes from './routes/notes';
 import companyRoutes from './routes/company';
 import uploadRoutes from './routes/upload';
 import fileRoutes from './routes/files';
+import teamRoutes from './routes/team';
+import catalogRoutes from './routes/catalog';
+import reportRoutes from './routes/reports';
 
 /**
  * Monta o app sem abrir porta.
@@ -124,6 +127,9 @@ export function criarApp() {
   app.use('/api/company', companyRoutes);
   app.use('/api/upload', uploadRoutes);
   app.use('/api/files', fileRoutes);
+  app.use('/api/team', teamRoutes);
+  app.use('/api/catalog', catalogRoutes);
+  app.use('/api/reports', reportRoutes);
 
   // Rede de segurança: sem isto, um erro não tratado dentro de um handler async
   // derruba a requisição sem resposta e vaza o stack trace na saída padrão.

@@ -2,17 +2,35 @@ import { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCompany } from '../context/CompanyContext';
 import {
-  LayoutDashboard, Users, Car, FileText, FileSignature, StickyNote,
-  LogOut, Settings, Building2, Menu, X, ArrowLeft,
+  LayoutDashboard,
+  Users,
+  FileText,
+  FileSignature,
+  Sparkles,
+  UserCheck,
+  Percent,
+  CalendarCheck,
+  DollarSign,
+  LogOut,
+  Settings,
+  Building2,
+  Menu,
+  X,
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 
 const MENU = [
   { path: '/dashboard', label: 'Painel', icon: LayoutDashboard },
-  { path: '/service-orders', label: 'Ordens de serviço', icon: FileText },
-  { path: '/quotes', label: 'Orçamentos', icon: FileSignature },
-  { path: '/clients', label: 'Clientes', icon: Users },
-  { path: '/vehicles', label: 'Veículos', icon: Car },
-  { path: '/notes', label: 'Notas', icon: StickyNote },
+  { path: '/ordens-servico', aliases: ['/service-orders'], label: 'Ordens de Serviço', icon: FileText },
+  { path: '/orcamentos', aliases: ['/quotes'], label: 'Orçamentos', icon: FileSignature },
+  { path: '/servicos-estoque', label: 'Serviços & Estoque', icon: Sparkles },
+  { path: '/clientes', aliases: ['/clients', '/vehicles'], label: 'Clientes & Veículos', icon: Users },
+  { path: '/responsaveis', label: 'Equipe / Lavadores', icon: UserCheck },
+  { path: '/comissoes', label: 'Comissões', icon: Percent },
+  { path: '/fechamento-mensal', label: 'Fechamento Mensal', icon: CalendarCheck },
+  { path: '/financeiro', label: 'Financeiro', icon: DollarSign },
 ];
 
 const Layout = () => {
@@ -20,9 +38,9 @@ const Layout = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const [menuAberto, setMenuAberto] = useState(false);
+  const [colapsado, setColapsado] = useState(false);
   const [saindo, setSaindo] = useState(false);
 
-  // Navegar fecha o menu no celular; sem isso o drawer fica por cima da página nova.
   useEffect(() => setMenuAberto(false), [location.pathname]);
 
   const voltarAoAdmin = async () => {
@@ -35,77 +53,128 @@ const Layout = () => {
     }
   };
 
+  const estaAtivo = (path: string, aliases?: string[]) => {
+    if (location.pathname.startsWith(path)) return true;
+    return aliases?.some((a) => location.pathname.startsWith(a)) ?? false;
+  };
+
   return (
     <div className="layout-container">
       {menuAberto && (
         <div className="sidebar-backdrop" onClick={() => setMenuAberto(false)} aria-hidden="true" />
       )}
 
-      <aside className={`sidebar ${menuAberto ? 'open' : ''}`}>
+      <aside className={`sidebar ${menuAberto ? 'open' : ''} ${colapsado ? 'collapsed' : ''}`}>
         <div className="sidebar-header">
-          <h2>{user?.company?.name ?? 'GestorPro'}</h2>
-          {user?.company?.name && <p className="company-badge">GestorPro</p>}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img
+              src="/images/logo-bruno-lavacar.png"
+              alt="Bruno Lava Car"
+              className="w-10 h-10 object-contain rounded-lg bg-black shrink-0 border border-neutral-800"
+            />
+            {!colapsado && (
+              <div className="min-w-0">
+                <h2 className="truncate font-extrabold text-sm tracking-tight text-white">
+                  Bruno <span className="text-amber-400">Lava Car</span>
+                </h2>
+                <p className="company-badge truncate">Estética Automotiva</p>
+              </div>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setColapsado((c) => !c)}
+            className="hidden md:inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-400 hover:text-white hover:bg-neutral-800 transition-colors shrink-0"
+            title={colapsado ? 'Expandir menu' : 'Recolher menu'}
+          >
+            {colapsado ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+          </button>
         </div>
 
         <nav className="sidebar-nav">
-          {MENU.map(({ path, label, icon: Icone }) => (
-            <Link
-              key={path}
-              to={path}
-              className={`nav-item ${location.pathname.startsWith(path) ? 'active' : ''}`}
-            >
-              <Icone size={20} />
-              <span>{label}</span>
-            </Link>
-          ))}
+          {MENU.map(({ path, aliases, label, icon: Icone }) => {
+            const ativo = estaAtivo(path, aliases);
+            return (
+              <Link
+                key={path}
+                to={path}
+                title={colapsado ? label : undefined}
+                className={`nav-item ${ativo ? 'active' : ''}`}
+              >
+                <Icone size={20} className="shrink-0" />
+                {!colapsado && <span className="truncate">{label}</span>}
+              </Link>
+            );
+          })}
         </nav>
 
         <div className="sidebar-footer">
-          <Link to="/settings" className={`nav-item ${location.pathname === '/settings' ? 'active' : ''}`}>
-            <Settings size={20} />
-            <span>Configurações</span>
+          <Link
+            to="/configuracoes"
+            title={colapsado ? 'Configurações' : undefined}
+            className={`nav-item ${estaAtivo('/configuracoes', ['/settings']) ? 'active' : ''}`}
+          >
+            <Settings size={20} className="shrink-0" />
+            {!colapsado && <span>Configurações</span>}
           </Link>
 
           {user?.role === 'admin' && (
-            <Link to="/admin" className={`nav-item ${location.pathname === '/admin' ? 'active' : ''}`}>
-              <Building2 size={20} />
-              <span>Painel admin</span>
+            <Link
+              to="/admin"
+              title={colapsado ? 'Painel Admin' : undefined}
+              className={`nav-item ${location.pathname === '/admin' ? 'active' : ''}`}
+            >
+              <Building2 size={20} className="shrink-0" />
+              {!colapsado && <span>Painel Admin</span>}
             </Link>
           )}
 
           {impersonando && (
             <button onClick={voltarAoAdmin} className="nav-item btn-logout" disabled={saindo}>
-              <ArrowLeft size={20} />
-              <span>{saindo ? 'Voltando…' : 'Voltar ao admin'}</span>
+              <ArrowLeft size={20} className="shrink-0" />
+              {!colapsado && <span>{saindo ? 'Voltando…' : 'Voltar ao admin'}</span>}
             </button>
           )}
 
-          <button onClick={logout} className="nav-item btn-logout">
-            <LogOut size={20} />
-            <span>Sair</span>
+          <button onClick={logout} className="nav-item btn-logout text-red-400 hover:text-red-300">
+            <LogOut size={20} className="shrink-0" />
+            {!colapsado && <span>Sair</span>}
           </button>
         </div>
       </aside>
 
-      <main className="main-content">
-        <header className="topbar">
-          <button
-            className="menu-toggle"
-            onClick={() => setMenuAberto((aberto) => !aberto)}
-            aria-label={menuAberto ? 'Fechar menu' : 'Abrir menu'}
-            aria-expanded={menuAberto}
-          >
-            {menuAberto ? <X size={22} /> : <Menu size={22} />}
-          </button>
-          <div className="user-info">Olá, {user?.name}</div>
+      <main className="main-content bg-slate-50">
+        <header className="topbar bg-neutral-950 md:bg-white border-b border-neutral-800 md:border-slate-200 text-white md:text-slate-900">
+          <div className="flex items-center gap-3 md:hidden">
+            <button
+              className="menu-toggle text-white"
+              onClick={() => setMenuAberto((aberto) => !aberto)}
+              aria-label={menuAberto ? 'Fechar menu' : 'Abrir menu'}
+              aria-expanded={menuAberto}
+            >
+              {menuAberto ? <X size={22} /> : <Menu size={22} />}
+            </button>
+            <img
+              src="/images/logo-bruno-lavacar.png"
+              alt="Bruno Lava Car"
+              className="w-8 h-8 object-contain rounded"
+            />
+            <span className="font-bold text-sm">
+              Bruno <span className="text-amber-400">Lava Car</span>
+            </span>
+          </div>
+          <div className="user-info text-sm font-medium flex items-center gap-2">
+            <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" />
+            <span>Olá, {user?.name}</span>
+          </div>
         </header>
 
-        <div className="page-content">
+        <div className="page-content bg-slate-50">
           {impersonando && (
             <div className="impersonation-banner">
               <span>
                 Você está acessando como <strong>{impersonando}</strong>. Tudo o que fizer aqui
-                afeta os dados dessa oficina.
+                afeta os dados dessa unidade.
               </span>
               <button className="btn-secondary" onClick={voltarAoAdmin} disabled={saindo}>
                 {saindo ? 'Voltando…' : 'Voltar ao admin'}

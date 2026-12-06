@@ -1,39 +1,51 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Pencil, Trash2, Wrench } from 'lucide-react';
-import { api, formatarData, formatarMoeda } from '../lib/api';
-import PageHeader from '../components/PageHeader';
-import StatusBadge from '../components/StatusBadge';
+import { Link } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Edit, FileText, MessageCircle, Plus, Printer, Search, Trash2 } from 'lucide-react';
+import { api, formatarData, formatarMoeda, lerItens, whatsappUrl, type Item } from '../lib/api';
+import StatusBadge, { rotuloStatus } from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
-import { SkeletonCards } from '../components/Skeleton';
+import { SkeletonRows } from '../components/Skeleton';
+import DocumentPrintA4, { type DocumentoImprimivel } from '../components/DocumentPrintA4';
 
 type Ordem = {
   id: string;
   order_number: string;
-  client_name: string | null;
-  vehicle_info: string | null;
-  status: string;
+  client_name: string;
+  client_phone?: string | null;
+  vehicle_info: string;
+  vehicle_plate: string;
+  vehicle_desc?: string;
+  vehicle_color?: string | null;
+  vehicle_porte?: string | null;
+  vehicle_km?: number | null;
+  checklist_avarias?: string | null;
+  payment_method?: string | null;
+  entry_time?: string | null;
   entry_date: string | null;
+  estimated_date?: string | null;
+  description?: string | null;
+  notes?: string | null;
+  status: string;
+  discount: number;
   total_amount: number;
+  items?: Item[];
+  responsibles?: { id: string; name: string; role: string }[];
 };
 
-const STATUS_FILTRO = [
-  { value: '', label: 'Todas as situações' },
-  { value: 'pending', label: 'Pendente' },
-  { value: 'in_progress', label: 'Em andamento' },
-  { value: 'waiting_parts', label: 'Aguardando peças' },
-  { value: 'completed', label: 'Concluída' },
-  { value: 'delivered', label: 'Entregue' },
-  { value: 'cancelled', label: 'Cancelada' },
+const FILTROS_STATUS = [
+  { key: 'todas', label: 'Todas' },
+  { key: 'pending', label: 'Aguardando' },
+  { key: 'in_progress', label: 'Em andamento' },
+  { key: 'completed', label: 'Finalizada' },
 ];
 
 const ServiceOrders = () => {
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [busca, setBusca] = useState('');
-  const [status, setStatus] = useState('');
+  const [filtroStatus, setFiltroStatus] = useState('todas');
   const [erro, setErro] = useState('');
+  const [paraImprimir, setParaImprimir] = useState<DocumentoImprimivel | null>(null);
 
   const { data: ordens = [], isLoading } = useQuery({
     queryKey: ['service-orders'],
@@ -43,123 +55,246 @@ const ServiceOrders = () => {
   const excluir = useMutation({
     mutationFn: (id: string) => api.delete(`/api/service-orders/${id}`),
     onSuccess: () => {
+      setErro('');
       queryClient.invalidateQueries({ queryKey: ['service-orders'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível excluir.'),
   });
 
-  const filtradas = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    return ordens.filter((os) => {
-      if (status && os.status !== status) return false;
-      if (!termo) return true;
-      return [os.order_number, os.client_name, os.vehicle_info]
-        .filter(Boolean)
-        .some((campo) => campo!.toLowerCase().includes(termo));
-    });
-  }, [ordens, busca, status]);
+  const mudarStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.patch(`/api/service-orders/${id}/status`, { status }),
+    onSuccess: () => {
+      setErro('');
+      queryClient.invalidateQueries({ queryKey: ['service-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+    onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível atualizar o status.'),
+  });
 
-  const confirmarExclusao = (os: Ordem) => {
-    if (window.confirm(`Excluir a ordem ${os.order_number}? Essa ação não pode ser desfeita.`)) {
-      excluir.mutate(os.id);
-    }
+  const filtradas = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return ordens.filter((os) => {
+      if (filtroStatus === 'pending' && os.status !== 'pending' && os.status !== 'waiting_parts') {
+        return false;
+      }
+      if (filtroStatus === 'in_progress' && os.status !== 'in_progress') {
+        return false;
+      }
+      if (filtroStatus === 'completed' && os.status !== 'completed' && os.status !== 'delivered') {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        os.order_number.toLowerCase().includes(q) ||
+        os.client_name.toLowerCase().includes(q) ||
+        os.vehicle_plate.toLowerCase().includes(q) ||
+        os.vehicle_info.toLowerCase().includes(q)
+      );
+    });
+  }, [ordens, busca, filtroStatus]);
+
+  const imprimir = (os: Ordem) => {
+    setParaImprimir({
+      tipo: 'OS',
+      numero: os.order_number,
+      status: os.status,
+      data: os.entry_date,
+      hora_entrada: os.entry_time,
+      previsao: os.estimated_date,
+      client_name: os.client_name,
+      client_phone: os.client_phone,
+      vehicle_plate: os.vehicle_plate,
+      vehicle_desc: os.vehicle_desc || os.vehicle_info,
+      vehicle_color: os.vehicle_color,
+      vehicle_porte: os.vehicle_porte,
+      vehicle_km: os.vehicle_km,
+      checklist_avarias: os.checklist_avarias,
+      payment_method: os.payment_method,
+      description: os.description,
+      notes: os.notes,
+      items: lerItens(os.items),
+      discount: os.discount ?? 0,
+      total_amount: os.total_amount,
+      responsibles: os.responsibles,
+    });
+    setTimeout(() => window.print(), 80);
   };
 
   return (
     <>
-      <PageHeader
-        title="Ordens de serviço"
-        subtitle={`${ordens.length} ${ordens.length === 1 ? 'ordem cadastrada' : 'ordens cadastradas'}`}
-        actions={
-          <Link to="/service-orders/new" className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+      <div className="no-print space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h1 className="text-2xl font-extrabold text-slate-900 m-0">Ordens de Serviço</h1>
+            <p className="text-sm text-slate-500 mt-1 mb-0">
+              Controle de fila, lavagem, detalhamento, entrega e faturamento.
+            </p>
+          </div>
+          <Link
+            to="/ordens-servico/new"
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm shadow-sm transition-colors"
+          >
             <Plus size={18} /> Nova OS
           </Link>
-        }
-      />
+        </div>
 
-      {erro && <div className="alert-error">{erro}</div>}
+        {erro && <div className="alert-error">{erro}</div>}
 
-      <div className="toolbar">
-        <input
-          className="search-input"
-          type="search"
-          placeholder="Buscar por número, cliente ou veículo"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          aria-label="Buscar ordens de serviço"
-        />
-        <select
-          className="search-input"
-          style={{ maxWidth: '220px' }}
-          value={status}
-          onChange={(e) => setStatus(e.target.value)}
-          aria-label="Filtrar por situação"
-        >
-          {STATUS_FILTRO.map((s) => (
-            <option key={s.value} value={s.value}>{s.label}</option>
-          ))}
-        </select>
+        <div className="bg-white border-0 shadow-lg rounded-lg p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div className="relative flex-1 min-w-[240px] max-w-md">
+              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={busca}
+                onChange={(e) => setBusca(e.target.value)}
+                placeholder="Buscar por cliente, placa ou veículo…"
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-200 text-sm focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {FILTROS_STATUS.map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => setFiltroStatus(f.key)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                    filtroStatus === f.key
+                      ? 'bg-neutral-950 text-emerald-400 border-neutral-950'
+                      : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {isLoading ? (
+            <SkeletonRows count={4} />
+          ) : filtradas.length === 0 ? (
+            <EmptyState
+              icon={<FileText size={28} />}
+              title="Nenhuma ordem de serviço encontrada"
+              description="Crie uma nova ordem de serviço ou ajuste os filtros de busca."
+              action={
+                <Link
+                  to="/ordens-servico/new"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-sm"
+                >
+                  <Plus size={16} /> Nova OS
+                </Link>
+              }
+            />
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <th className="py-2.5 px-3">Nº</th>
+                    <th className="py-2.5 px-3">Cliente</th>
+                    <th className="py-2.5 px-3">Veículo / Placa / Porte</th>
+                    <th className="py-2.5 px-3">Data</th>
+                    <th className="py-2.5 px-3">Valor</th>
+                    <th className="py-2.5 px-3">Status</th>
+                    <th className="py-2.5 px-3 text-right">Ações</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtradas.map((os) => {
+                    const msgWhats = `Olá ${os.client_name}! Aqui é da Bruno Lava Car — Estética Automotiva. Sua OS ${os.order_number} (${os.vehicle_plate}) está com status: ${rotuloStatus(os.status)}. Valor total: ${formatarMoeda(os.total_amount)}.`;
+                    return (
+                      <tr key={os.id} className="border-b border-slate-100 hover:bg-slate-50">
+                        <td className="py-3 px-3 font-mono font-bold text-slate-900">
+                          {os.order_number}
+                        </td>
+                        <td className="py-3 px-3 font-medium text-slate-800">{os.client_name}</td>
+                        <td className="py-3 px-3 text-slate-600">
+                          <div>{os.vehicle_desc || os.vehicle_info}</div>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[11px] font-semibold text-slate-800">
+                              {os.vehicle_plate}
+                            </span>
+                            {os.vehicle_porte && (
+                              <span className="text-[11px] text-slate-400">{os.vehicle_porte}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-slate-600">{formatarData(os.entry_date)}</td>
+                        <td className="py-3 px-3 font-bold text-amber-600">
+                          {formatarMoeda(os.total_amount)}
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex flex-col gap-1">
+                            <StatusBadge status={os.status} />
+                            <select
+                              aria-label={`Trocar status da ${os.order_number}`}
+                              value={os.status}
+                              onChange={(e) => mudarStatus.mutate({ id: os.id, status: e.target.value })}
+                              className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-600"
+                            >
+                              <option value="pending">Aguardando (Na Fila)</option>
+                              <option value="in_progress">Em andamento (No Box)</option>
+                              <option value="completed">Finalizada (Pronto)</option>
+                              <option value="delivered">Finalizada (Entregue)</option>
+                              <option value="cancelled">Cancelada</option>
+                            </select>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => imprimir(os)}
+                              title="Imprimir Nota (A4)"
+                              className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            >
+                              <Printer size={16} />
+                            </button>
+                            <a
+                              href={whatsappUrl(os.client_phone, msgWhats)}
+                              target="_blank"
+                              rel="noreferrer"
+                              title="Enviar WhatsApp"
+                              className="p-1.5 rounded-lg text-emerald-600 hover:bg-emerald-50"
+                            >
+                              <MessageCircle size={16} />
+                            </a>
+                            <Link
+                              to={`/ordens-servico/${os.id}`}
+                              title="Editar"
+                              className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-600"
+                            >
+                              <Edit size={16} />
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Excluir a ordem ${os.order_number}?`)) {
+                                  excluir.mutate(os.id);
+                                }
+                              }}
+                              title="Excluir"
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </div>
 
-      {isLoading ? (
-        <SkeletonCards />
-      ) : filtradas.length === 0 ? (
-        <EmptyState
-          icon={<Wrench size={28} />}
-          title={ordens.length === 0 ? 'Nenhuma ordem de serviço ainda' : 'Nada encontrado'}
-          description={
-            ordens.length === 0
-              ? 'Crie a primeira ordem a partir de um orçamento aprovado ou direto pelo botão Nova OS.'
-              : 'Nenhuma ordem corresponde à busca. Tente outro termo ou limpe o filtro de situação.'
-          }
-          action={
-            ordens.length === 0 ? (
-              <Link to="/service-orders/new" className="btn-primary">Nova OS</Link>
-            ) : undefined
-          }
-        />
-      ) : (
-        <div className="grid-cards">
-          {filtradas.map((os) => (
-            <article key={os.id} className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
-                <div>
-                  <h3 style={{ margin: 0, fontSize: '1.0625rem' }}>{os.order_number}</h3>
-                  <p style={{ margin: '0.25rem 0 0', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                    {os.client_name ?? 'Cliente não informado'}
-                  </p>
-                </div>
-                <div className="card-actions">
-                  <button
-                    className="icon-btn"
-                    onClick={() => navigate(`/service-orders/${os.id}`)}
-                    aria-label={`Editar ordem ${os.order_number}`}
-                  >
-                    <Pencil size={16} />
-                  </button>
-                  <button
-                    className="icon-btn danger"
-                    onClick={() => confirmarExclusao(os)}
-                    aria-label={`Excluir ordem ${os.order_number}`}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
-              </div>
-
-              <p style={{ margin: '0.75rem 0', color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                {os.vehicle_info ?? 'Veículo não informado'} · Entrada {formatarData(os.entry_date)}
-              </p>
-
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
-                <StatusBadge status={os.status} />
-                <strong>{formatarMoeda(os.total_amount)}</strong>
-              </div>
-            </article>
-          ))}
-        </div>
-      )}
+      {paraImprimir && <DocumentPrintA4 doc={paraImprimir} />}
     </>
   );
 };

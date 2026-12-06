@@ -15,6 +15,11 @@ import QuoteForm from './pages/QuoteForm';
 import Notes from './pages/Notes';
 import CompanySettings from './pages/CompanySettings';
 import AdminPanel from './pages/AdminPanel';
+import ServicesInventory from './pages/ServicesInventory';
+import TeamMembers from './pages/TeamMembers';
+import Commissions from './pages/Commissions';
+import MonthlyClosing from './pages/MonthlyClosing';
+import Financial from './pages/Financial';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -77,17 +82,30 @@ function AppRoutes() {
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="dashboard" element={<Dashboard />} />
 
+        <Route path="ordens-servico" element={<ServiceOrders />} />
+        <Route path="ordens-servico/new" element={<ServiceOrderForm />} />
+        <Route path="ordens-servico/:id" element={<ServiceOrderForm />} />
         <Route path="service-orders" element={<ServiceOrders />} />
         <Route path="service-orders/new" element={<ServiceOrderForm />} />
         <Route path="service-orders/:id" element={<ServiceOrderForm />} />
 
+        <Route path="orcamentos" element={<Quotes />} />
+        <Route path="orcamentos/new" element={<QuoteForm />} />
+        <Route path="orcamentos/:id" element={<QuoteForm />} />
         <Route path="quotes" element={<Quotes />} />
         <Route path="quotes/new" element={<QuoteForm />} />
         <Route path="quotes/:id" element={<QuoteForm />} />
 
+        <Route path="servicos-estoque" element={<ServicesInventory />} />
+        <Route path="clientes" element={<Clients />} />
         <Route path="clients" element={<Clients />} />
         <Route path="vehicles" element={<Vehicles />} />
+        <Route path="responsaveis" element={<TeamMembers />} />
+        <Route path="comissoes" element={<Commissions />} />
+        <Route path="fechamento-mensal" element={<MonthlyClosing />} />
+        <Route path="financeiro" element={<Financial />} />
         <Route path="notes" element={<Notes />} />
+        <Route path="configuracoes" element={<CompanySettings />} />
         <Route path="settings" element={<CompanySettings />} />
       </Route>
 

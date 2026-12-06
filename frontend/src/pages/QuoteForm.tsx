@@ -5,10 +5,9 @@ import DocumentForm, { type DocumentoBase } from '../components/DocumentForm';
 import PageHeader from '../components/PageHeader';
 
 const STATUS = [
-  { value: 'draft', label: 'Rascunho' },
-  { value: 'sent', label: 'Enviado' },
+  { value: 'draft', label: 'Aberto' },
   { value: 'approved', label: 'Aprovado' },
-  { value: 'rejected', label: 'Recusado' },
+  { value: 'rejected', label: 'Reprovado' },
 ];
 
 const CAMPOS_DATA = [{ name: 'valid_until', label: 'Válido até' }];
@@ -60,7 +59,7 @@ const QuoteForm = () => {
             : undefined
         }
         onSalvar={salvar}
-        voltarPara="/quotes"
+        voltarPara="/orcamentos"
       />
     </>
   );

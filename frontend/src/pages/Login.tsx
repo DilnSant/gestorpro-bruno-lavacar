@@ -1,27 +1,23 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useCompany } from '../context/CompanyContext';
+import { Lock, Mail } from 'lucide-react';
 
 const Login = () => {
-  const [modo, setModo] = useState<'entrar' | 'criar'>('entrar');
-  const [nome, setNome] = useState('');
   const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState('');
   const [processando, setProcessando] = useState(false);
 
-  const { login, cadastrar } = useCompany();
+  const { login } = useCompany();
   const navigate = useNavigate();
-
-  const criando = modo === 'criar';
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro('');
     setProcessando(true);
     try {
-      if (criando) await cadastrar(nome, email, senha);
-      else await login(email, senha);
+      await login(email, senha);
       navigate('/dashboard');
     } catch (e) {
       setErro(e instanceof Error ? e.message : 'Não foi possível continuar.');
@@ -30,89 +26,78 @@ const Login = () => {
     }
   };
 
-  const trocarModo = () => {
-    setModo(criando ? 'entrar' : 'criar');
-    setErro('');
-  };
-
   return (
-    <div style={{ display: 'flex', minHeight: '100vh', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
-      <div className="card" style={{ width: '100%', maxWidth: '420px' }}>
-        <h2 style={{ textAlign: 'center', marginTop: 0, marginBottom: '0.5rem', color: 'var(--primary-color)' }}>
-          GestorPro
-        </h2>
-        <p style={{ textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.875rem', marginTop: 0, marginBottom: '1.5rem' }}>
-          {criando ? 'Crie sua conta para começar' : 'Gestão para oficinas mecânicas'}
-        </p>
+    <div className="min-h-screen bg-neutral-950 flex items-center justify-center p-6">
+      <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-8">
+        <div className="flex flex-col items-center text-center mb-6">
+          <img
+            src="/images/logo-bruno-lavacar.png"
+            alt="Bruno Lava Car — Estética Automotiva"
+            className="w-36 h-36 object-contain mb-3"
+          />
+          <h1 className="text-xl font-extrabold text-white tracking-tight m-0">
+            Bruno <span className="text-amber-400">Lava Car</span>
+          </h1>
+          <p className="text-xs text-emerald-400 font-semibold uppercase tracking-widest mt-1 m-0">
+            Estética Automotiva • Acesso Interno
+          </p>
+        </div>
 
-        {erro && <div className="alert-error">{erro}</div>}
+        {erro && (
+          <div className="mb-4 p-3 rounded-lg bg-red-950/60 border border-red-800 text-red-200 text-sm">
+            {erro}
+          </div>
+        )}
 
-        <form onSubmit={enviar}>
-          <div className="form-grid">
-            {criando && (
-              <div className="field full">
-                <label htmlFor="name">Seu nome</label>
-                <input
-                  id="name"
-                  value={nome}
-                  onChange={(e) => setNome(e.target.value)}
-                  autoComplete="name"
-                  required
-                />
-              </div>
-            )}
-
-            <div className="field full">
-              <label htmlFor="email">E-mail</label>
+        <form onSubmit={enviar} className="space-y-4">
+          <div>
+            <label htmlFor="email" className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+              E-mail
+            </label>
+            <div className="relative">
+              <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 id="email"
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="voce@suaoficina.com.br"
+                placeholder="equipe@brunolavacar.com.br"
                 autoComplete="email"
                 required
+                className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-neutral-950 border border-neutral-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
               />
             </div>
+          </div>
 
-            <div className="field full">
-              <label htmlFor="password">Senha</label>
+          <div>
+            <label htmlFor="password" className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+              Senha
+            </label>
+            <div className="relative">
+              <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 id="password"
                 type="password"
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
-                autoComplete={criando ? 'new-password' : 'current-password'}
-                minLength={criando ? 8 : undefined}
+                autoComplete="current-password"
                 required
+                className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-neutral-950 border border-neutral-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
               />
-              {criando && (
-                <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                  Pelo menos 8 caracteres.
-                </span>
-              )}
             </div>
           </div>
 
           <button
             type="submit"
-            className="btn-primary"
-            style={{ width: '100%', marginTop: '1.25rem', padding: '0.75rem' }}
             disabled={processando}
+            className="w-full py-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm transition-colors cursor-pointer disabled:opacity-60"
           >
-            {processando ? 'Aguarde…' : criando ? 'Criar conta' : 'Entrar'}
+            {processando ? 'Entrando…' : 'Entrar no Sistema'}
           </button>
         </form>
 
-        <p style={{ textAlign: 'center', marginTop: '1.25rem', marginBottom: 0, fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-          {criando ? 'Já tem conta?' : 'Ainda não tem conta?'}{' '}
-          <button
-            type="button"
-            onClick={trocarModo}
-            style={{ color: 'var(--primary-color)', fontWeight: 600 }}
-          >
-            {criando ? 'Entrar' : 'Criar agora'}
-          </button>
+        <p className="text-center text-xs text-slate-500 mt-6 mb-0">
+          Uso exclusivo da equipe Bruno Lava Car — Florianópolis / SC
         </p>
       </div>
     </div>
