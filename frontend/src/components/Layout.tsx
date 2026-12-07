@@ -68,7 +68,7 @@ const Layout = () => {
         <div className="sidebar-header">
           <div className="flex items-center gap-2.5 min-w-0">
             <img
-              src="/images/logo-bruno-lavacar.png"
+              src="/images/logo-menor.png"
               alt="Bruno Lava Car"
               className="w-10 h-10 object-contain rounded-lg bg-black shrink-0 border border-neutral-800"
             />
@@ -155,7 +155,7 @@ const Layout = () => {
               {menuAberto ? <X size={22} /> : <Menu size={22} />}
             </button>
             <img
-              src="/images/logo-bruno-lavacar.png"
+              src="/images/logo-menor.png"
               alt="Bruno Lava Car"
               className="w-8 h-8 object-contain rounded"
             />

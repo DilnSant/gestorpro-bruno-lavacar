@@ -15,7 +15,7 @@ const PrintHeaderA4 = ({ tituloDocumento, numeroDocumento, subtitulo }: PrintHea
       <div className="bg-neutral-950 text-white rounded-md p-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <img
-            src="/images/logo-bruno-lavacar.png"
+            src="/images/logo-menor.png"
             alt="Bruno Lava Car"
             className="w-16 h-16 object-contain rounded bg-black"
           />

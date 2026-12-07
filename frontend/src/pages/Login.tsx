@@ -31,7 +31,7 @@ const Login = () => {
       <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-8">
         <div className="flex flex-col items-center text-center mb-6">
           <img
-            src="/images/logo-bruno-lavacar.png"
+            src="/images/logo-menor.png"
             alt="Bruno Lava Car — Estética Automotiva"
             className="w-36 h-36 object-contain mb-3"
           />
