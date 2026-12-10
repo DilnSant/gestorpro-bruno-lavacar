@@ -6,6 +6,10 @@ const schema = await readFile(
   new URL('../schema_bruno_lavacar.sql', import.meta.url),
   'utf8',
 );
+const storageTests = await readFile(
+  new URL('./database/storage.test.sql', import.meta.url),
+  'utf8',
+);
 
 test('creates every business table with trusted profile records', () => {
   for (const table of [
@@ -104,4 +108,14 @@ test('enforces tenant-safe note relations and explicit company update checks', (
     /CREATE POLICY notes_manage_admin[\s\S]*?FOR ALL[\s\S]*?USING \([\s\S]*?\)[\s\S]*?WITH CHECK \(/,
   );
   assert.doesNotMatch(schema, /CREATE\s+(?:OR REPLACE\s+)?VIEW\s/i);
+});
+
+test('scopes private Storage objects to authorized company resources', () => {
+  assert.match(schema, /IF v_resource = 'notes'/);
+  assert.match(schema, /n\.id = v_resource_id\s+AND n\.company_id = v_company_id/);
+  assert.match(schema, /'image\/gif'/);
+  assert.match(schema, /'text\/csv'/);
+  assert.match(storageTests, /company admin cannot read another tenant note attachment/);
+  assert.match(storageTests, /staff cannot upload a company logo/);
+  assert.match(storageTests, /the Bruno bucket is private/);
 });

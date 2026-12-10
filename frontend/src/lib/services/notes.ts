@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import type { Database } from '../database.types';
+import { createSignedFileUrl, type StoredFile } from './storage';
 import {
   applyCompanyFilter,
   companyIdForScope,
@@ -17,16 +18,11 @@ export type NoteDraft = {
   content?: string | null;
   type: NoteType;
   related_id?: string | null;
-  file_urls?: string[] | null;
+  file_urls?: StoredFile[] | null;
 };
 
-export type NoteFile = {
-  id: string;
-  name: string;
-  url: string;
+export type NoteFile = StoredFile & {
   view_url: string;
-  size: number;
-  mime: string;
 };
 
 export type Note = NoteRow & { files: NoteFile[] };
@@ -35,32 +31,42 @@ const NOTE_COLUMNS =
   'id,company_id,title,content,type,related_id,file_urls,createdAt,updatedAt';
 const ADMIN_ROLES = ['platform_admin', 'company_admin'] as const;
 
-function decodeFiles(fileUrls: string | null): NoteFile[] {
+function decodeFiles(fileUrls: string | null): StoredFile[] {
   if (!fileUrls) return [];
-  let urls: unknown;
+  let files: unknown;
   try {
-    urls = JSON.parse(fileUrls);
+    files = JSON.parse(fileUrls);
   } catch {
     throw new Error('Os anexos desta nota estão em formato inválido.');
   }
-  if (!Array.isArray(urls) || !urls.every((url) => typeof url === 'string')) {
+  if (
+    !Array.isArray(files)
+    || !files.every((file) => (
+      typeof file === 'object'
+      && file !== null
+      && 'path' in file
+      && typeof file.path === 'string'
+      && 'name' in file
+      && typeof file.name === 'string'
+      && 'size' in file
+      && typeof file.size === 'number'
+      && 'mime' in file
+      && typeof file.mime === 'string'
+    ))
+  ) {
     throw new Error('Os anexos desta nota estão em formato inválido.');
   }
-  return urls.map((url, index) => {
-    const name = url.split('/').filter(Boolean).at(-1) || `Anexo ${index + 1}`;
-    return {
-      id: url,
-      name,
-      url,
-      view_url: url,
-      size: 0,
-      mime: 'application/octet-stream',
-    };
-  });
+  return files;
 }
 
-function mapNote(row: NoteRow): Note {
-  return { ...row, files: decodeFiles(row.file_urls) };
+async function mapNote(row: NoteRow): Promise<Note> {
+  const files = await Promise.all(
+    decodeFiles(row.file_urls).map(async (file) => ({
+      ...file,
+      view_url: await createSignedFileUrl(file.path),
+    })),
+  );
+  return { ...row, files };
 }
 
 async function getCompanyId(scope?: QueryScope) {
@@ -96,7 +102,7 @@ export async function listNotes(scope?: QueryScope): Promise<Note[]> {
   );
   const { data, error } = await query;
   if (error) throwServiceError(error, 'Não foi possível carregar as notas.');
-  return (data ?? []).map(mapNote);
+  return Promise.all((data ?? []).map(mapNote));
 }
 
 export async function saveNote(
@@ -113,7 +119,13 @@ export async function saveNote(
     input.type === 'general' ? null : input.related_id ?? null,
   );
   const files = input.file_urls ?? [];
-  if (!files.every((url) => typeof url === 'string' && url.length > 0)) {
+  if (!files.every((file) => (
+    typeof file.path === 'string'
+    && file.path.length > 0
+    && typeof file.name === 'string'
+    && typeof file.size === 'number'
+    && typeof file.mime === 'string'
+  ))) {
     throw new Error('A referência de um anexo é inválida.');
   }
   const draft = {
@@ -121,7 +133,9 @@ export async function saveNote(
     content: input.content?.trim() || null,
     type: input.type,
     related_id: relatedId,
-    file_urls: files.length ? JSON.stringify(files) : null,
+    file_urls: files.length
+      ? JSON.stringify(files.map(({ path, name, size, mime }) => ({ path, name, size, mime })))
+      : null,
   };
   const query = id
     ? supabase.from('Note').update(draft).eq('id', id).eq('company_id', companyId)

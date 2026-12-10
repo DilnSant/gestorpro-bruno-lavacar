@@ -1,8 +1,21 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, StickyNote, Paperclip, X } from 'lucide-react';
-import { api, formatarData, type ArquivoEnviado } from '../lib/api';
-import { deleteNote, listNotes, saveNote, type Note, type NoteDraft } from '../lib/services/notes';
+import { formatarData } from '../lib/api';
+import {
+  deleteNote,
+  listNotes,
+  saveNote,
+  type Note,
+  type NoteDraft,
+  type NoteFile,
+} from '../lib/services/notes';
+import {
+  createSignedFileUrl,
+  removeStoredFile,
+  uploadFiles,
+  type StoredFile,
+} from '../lib/services/storage';
 import { listClients } from '../lib/services/clients';
 import { listVehicles } from '../lib/services/vehicles';
 import { listServiceOrders } from '../lib/services/serviceOrders';
@@ -30,7 +43,8 @@ const Notes = () => {
   const [tipo, setTipo] = useState('');
   const [aberto, setAberto] = useState(false);
   const [editando, setEditando] = useState<Nota | null>(null);
-  const [anexos, setAnexos] = useState<ArquivoEnviado[]>([]);
+  const [anexos, setAnexos] = useState<NoteFile[]>([]);
+  const [arquivosPendentes, setArquivosPendentes] = useState<File[]>([]);
   const [enviandoArquivo, setEnviandoArquivo] = useState(false);
   const [erro, setErro] = useState('');
   const [tipoSelecionado, setTipoSelecionado] = useState<Note['type']>('general');
@@ -85,11 +99,8 @@ const Notes = () => {
   });
 
   const salvar = useMutation({
-    mutationFn: (dados: NoteDraft) => saveNote(editando?.id ?? null, dados, scope),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes', selectedCompanyId] });
-      fechar();
-    },
+    mutationFn: ({ id, dados }: { id: string | null; dados: NoteDraft }) =>
+      saveNote(id, dados, scope),
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível salvar.'),
   });
 
@@ -111,6 +122,7 @@ const Notes = () => {
   const abrir = (nota: Nota | null) => {
     setEditando(nota);
     setAnexos(nota?.files ?? []);
+    setArquivosPendentes([]);
     setTipoSelecionado(nota?.type ?? 'general');
     setVinculo(nota?.related_id ?? '');
     setErro('');
@@ -121,6 +133,7 @@ const Notes = () => {
     setAberto(false);
     setEditando(null);
     setAnexos([]);
+    setArquivosPendentes([]);
     setTipoSelecionado('general');
     setVinculo('');
     setErro('');
@@ -129,30 +142,89 @@ const Notes = () => {
   const enviarArquivos = async (arquivos: FileList | null) => {
     if (!arquivos || arquivos.length === 0) return;
     setErro('');
-    setEnviandoArquivo(true);
-    try {
-      const { files } = await api.upload(arquivos);
-      setAnexos((atuais) => [...atuais, ...files]);
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível enviar o arquivo.');
-    } finally {
-      setEnviandoArquivo(false);
-    }
+    setArquivosPendentes((atuais) => [...atuais, ...Array.from(arquivos)]);
   };
 
-  const enviar = (e: React.FormEvent<HTMLFormElement>) => {
+  const enviar = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    salvar.mutate({
+    const dados: NoteDraft = {
       title: String(form.get('title') ?? ''),
       content: typeof form.get('content') === 'string' ? String(form.get('content')) : null,
       type: tipoSelecionado,
       // Nota geral não carrega vínculo, mesmo que um tenha sido escolhido antes
       // de a pessoa trocar o tipo.
       related_id: tipoSelecionado === 'general' ? null : vinculo || null,
-      // Persiste a referência estável, nunca a URL assinada — ela expira.
-      file_urls: anexos.map((a) => a.url),
-    });
+      file_urls: anexos.map(({ path, name, size, mime }) => ({ path, name, size, mime })),
+    };
+
+    setErro('');
+    let uploadedFiles: StoredFile[] = [];
+    let uploadedFilesPersisted = false;
+    try {
+      let notaSalva = await salvar.mutateAsync({
+        id: editando?.id ?? null,
+        dados,
+      });
+      setEditando(notaSalva);
+      let anexosFinais = [...anexos];
+
+      if (arquivosPendentes.length > 0) {
+        setEnviandoArquivo(true);
+        uploadedFiles = await uploadFiles(arquivosPendentes, {
+          type: 'note',
+          noteId: notaSalva.id,
+        });
+        const anexosNovos: NoteFile[] = await Promise.all(
+          uploadedFiles.map(async (arquivo) => ({
+            ...arquivo,
+            view_url: await createSignedFileUrl(arquivo.path),
+          })),
+        );
+        anexosFinais = [...anexos, ...anexosNovos];
+        notaSalva = await salvar.mutateAsync({
+          id: notaSalva.id,
+          dados: {
+            ...dados,
+            file_urls: anexosFinais.map(({ path, name, size, mime }) => ({
+              path,
+              name,
+              size,
+              mime,
+            })),
+          },
+        });
+        uploadedFilesPersisted = true;
+      }
+
+      uploadedFilesPersisted = true;
+      const pathsAtuais = new Set(anexosFinais.map((arquivo) => arquivo.path));
+      const removidos = (editando?.files ?? []).filter((arquivo) => !pathsAtuais.has(arquivo.path));
+      const cleanup = await Promise.allSettled(
+        removidos.map((arquivo) => removeStoredFile(arquivo.path)),
+      );
+      if (cleanup.some((result) => result.status === 'rejected')) {
+        throw new Error('A nota foi salva, mas alguns anexos removidos não puderam ser excluídos.');
+      }
+
+      void queryClient.invalidateQueries({ queryKey: ['notes', selectedCompanyId] });
+      fechar();
+    } catch (error) {
+      if (uploadedFiles.length > 0 && !uploadedFilesPersisted) {
+        const cleanup = await Promise.allSettled(
+          uploadedFiles.map((arquivo) => removeStoredFile(arquivo.path)),
+        );
+        if (cleanup.some((result) => result.status === 'rejected')) {
+          setErro('O envio falhou e alguns arquivos temporários não puderam ser excluídos.');
+          void queryClient.invalidateQueries({ queryKey: ['notes', selectedCompanyId] });
+          return;
+        }
+      }
+      setErro(error instanceof Error ? error.message : 'Não foi possível salvar a nota.');
+      void queryClient.invalidateQueries({ queryKey: ['notes', selectedCompanyId] });
+    } finally {
+      setEnviandoArquivo(false);
+    }
   };
 
   const confirmarExclusao = (nota: Nota) => {
@@ -244,8 +316,8 @@ const Notes = () => {
                   <div style={{ marginTop: '1rem', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
                     {arquivos.map((arquivo) => (
                       <a
-                        key={arquivo.id}
-                        href={api.urlArquivo(arquivo.view_url)}
+                        key={arquivo.path}
+                        href={arquivo.view_url}
                         target="_blank"
                         rel="noreferrer"
                         download={arquivo.name}
@@ -340,18 +412,34 @@ const Notes = () => {
                   {enviandoArquivo && (
                     <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>Enviando…</p>
                   )}
-                  {anexos.length > 0 && (
+                  {(anexos.length > 0 || arquivosPendentes.length > 0) && (
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', marginTop: '0.5rem' }}>
                       {anexos.map((arquivo, i) => (
                         <span
-                          key={arquivo.id}
+                          key={arquivo.path}
                           style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem', padding: '0.25rem 0.5rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.8125rem' }}
                         >
                           <Paperclip size={14} /> {arquivo.name}
                           <button
                             type="button"
-                            onClick={() => setAnexos((a) => a.filter((x) => x.id !== arquivo.id))}
+                            onClick={() => setAnexos((a) => a.filter((x) => x.path !== arquivo.path))}
                             aria-label={`Remover anexo ${i + 1}`}
+                            style={{ display: 'flex', color: 'var(--status-cancelled)' }}
+                          >
+                            <X size={14} />
+                          </button>
+                        </span>
+                      ))}
+                      {arquivosPendentes.map((arquivo, index) => (
+                        <span
+                          key={`${arquivo.name}-${index}`}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.375rem', padding: '0.25rem 0.5rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', fontSize: '0.8125rem' }}
+                        >
+                          <Paperclip size={14} /> {arquivo.name}
+                          <button
+                            type="button"
+                            onClick={() => setArquivosPendentes((atuais) => atuais.filter((_, i) => i !== index))}
+                            aria-label={`Remover arquivo pendente ${index + 1}`}
                             style={{ display: 'flex', color: 'var(--status-cancelled)' }}
                           >
                             <X size={14} />

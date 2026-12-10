@@ -1,5 +1,6 @@
 import { supabase } from '../supabase';
 import type { Database } from '../database.types';
+import { createSignedFileUrl } from './storage';
 import {
   companyIdForScope,
   getCurrentProfile,
@@ -34,15 +35,18 @@ export type CompanySettings = CompanyRow & { logo_view_url: string | null };
 const COMPANY_COLUMNS =
   'id,name,logo_storage_key,logo_url,primary_color,slogan,phone,email,address,city_state,website,instagram,facebook,cnpj,domain,createdAt,updatedAt';
 
-function mapCompany(row: CompanyRow): CompanySettings {
-  return { ...row, logo_view_url: row.logo_url };
+async function mapCompany(row: CompanyRow): Promise<CompanySettings> {
+  const logoViewUrl = row.logo_storage_key
+    ? await createSignedFileUrl(row.logo_storage_key)
+    : null;
+  return { ...row, logo_view_url: logoViewUrl };
 }
 
 function normalizeDraft(input: CompanySettingsDraft) {
   const normalized: CompanySettingsDraft = {};
   if (input.name !== undefined) normalized.name = input.name;
   if (input.logo_storage_key !== undefined) normalized.logo_storage_key = input.logo_storage_key;
-  if (input.logo_url !== undefined) normalized.logo_url = input.logo_url;
+  if (input.logo_storage_key !== undefined) normalized.logo_url = null;
   if (input.primary_color !== undefined) normalized.primary_color = input.primary_color;
   if (input.slogan !== undefined) normalized.slogan = input.slogan;
   if (input.phone !== undefined) normalized.phone = input.phone;

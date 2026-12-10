@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '../lib/api';
 import { getCompany, saveCompany } from '../lib/services/company';
+import {
+  createSignedFileUrl,
+  removeStoredFile,
+  uploadFiles,
+} from '../lib/services/storage';
 import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 
@@ -32,9 +36,14 @@ const CompanySettings = () => {
   }, [empresa]);
 
   const salvar = useMutation({
-    mutationFn: (dados: Parameters<typeof saveCompany>[0]) => saveCompany(dados, scope),
+    mutationFn: async (dados: Parameters<typeof saveCompany>[0]) => {
+      const atualizada = await saveCompany(dados, scope);
+      if (empresa?.logo_storage_key && empresa.logo_storage_key !== atualizada.logo_storage_key) {
+        await removeStoredFile(empresa.logo_storage_key);
+      }
+      return atualizada;
+    },
     onSuccess: (atualizada) => {
-      queryClient.invalidateQueries({ queryKey: ['company', selectedCompanyId] });
       // A cor primária é uma CSS custom property — aplicar já evita o usuário
       // precisar recarregar para ver o efeito.
       document.documentElement.style.setProperty('--primary-color', atualizada.primary_color);
@@ -45,17 +54,35 @@ const CompanySettings = () => {
       setErro(e instanceof Error ? e.message : 'Não foi possível salvar.');
       setSucesso('');
     },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['company', selectedCompanyId] });
+    },
   });
 
   const enviarLogo = async (arquivos: FileList | null) => {
     if (!arquivos || arquivos.length === 0) return;
     setErro('');
     setEnviandoLogo(true);
+    let caminhoEnviado: string | null = null;
     try {
-      const { files } = await api.upload([arquivos[0]!]);
-      setLogoRef(files[0]?.url ?? null);
-      setLogoView(files[0]?.view_url ?? null);
+      const [file] = await uploadFiles([arquivos[0]!], {
+        type: 'company_logo',
+        ...(selectedCompanyId ? { companyId: selectedCompanyId } : {}),
+      });
+      if (!file) throw new Error('O armazenamento não retornou o arquivo enviado.');
+      caminhoEnviado = file.path;
+      const viewUrl = await createSignedFileUrl(file.path);
+      setLogoRef(file.path);
+      setLogoView(viewUrl);
     } catch (e) {
+      if (caminhoEnviado) {
+        try {
+          await removeStoredFile(caminhoEnviado);
+        } catch {
+          setErro('O link da logo não pôde ser gerado e o arquivo temporário não pôde ser excluído.');
+          return;
+        }
+      }
       setErro(e instanceof Error ? e.message : 'Não foi possível enviar a logo.');
     } finally {
       setEnviandoLogo(false);
@@ -78,7 +105,7 @@ const CompanySettings = () => {
       instagram: formText(form.get('instagram')),
       facebook: formText(form.get('facebook')),
       primary_color: cor,
-      logo_url: logoRef,
+      logo_storage_key: logoRef,
     });
   };
 
@@ -167,7 +194,7 @@ const CompanySettings = () => {
               <label htmlFor="logo">Logo</label>
               {logoView && (
                 <img
-                  src={api.urlArquivo(logoView)}
+                  src={logoView}
                   alt="Logo da empresa"
                   style={{ maxWidth: '160px', maxHeight: '80px', objectFit: 'contain', marginBottom: '0.5rem', border: '1px solid var(--border-color)', borderRadius: 'var(--radius-md)', padding: '0.5rem' }}
                 />
@@ -175,7 +202,7 @@ const CompanySettings = () => {
               <input
                 id="logo"
                 type="file"
-                accept="image/*"
+                accept="image/png,image/jpeg,image/gif,image/webp"
                 onChange={(e) => enviarLogo(e.target.files)}
                 disabled={enviandoLogo}
               />

@@ -4,6 +4,8 @@ import { createQuery } from './queryMock';
 
 const mocks = vi.hoisted(() => ({ from: vi.fn(), auth: { getUser: vi.fn() } }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: mocks }));
+const storage = vi.hoisted(() => ({ createSignedFileUrl: vi.fn() }));
+vi.mock('../../src/lib/services/storage', () => storage);
 
 const company = {
   id: 'company-2',
@@ -28,6 +30,7 @@ const company = {
 describe('serviço de empresa', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    storage.createSignedFileUrl.mockResolvedValue('https://storage.test/signed/logo');
     mocks.auth.getUser.mockResolvedValue({
       data: { user: { id: 'admin-1' } },
       error: null,
@@ -66,5 +69,40 @@ describe('serviço de empresa', () => {
       primary_color: '#16A34A',
     });
     expect(update.eq).toHaveBeenCalledWith('id', 'company-2');
+  });
+
+  it('refreshes_the_signed_logo_url_from_the_stable_storage_key', async () => {
+    const profile = createQuery({
+      data: { id: 'admin-1', role: 'company_admin', company_id: 'company-2' },
+      error: null,
+    });
+    const row = { ...company, logo_storage_key: 'company-2/logos/logo.png' };
+    const selected = createQuery({ data: row, error: null });
+    mocks.from.mockReturnValueOnce(profile).mockReturnValueOnce(selected);
+
+    await expect(getCompany()).resolves.toMatchObject({
+      logo_storage_key: 'company-2/logos/logo.png',
+      logo_view_url: 'https://storage.test/signed/logo',
+    });
+    expect(storage.createSignedFileUrl).toHaveBeenCalledWith('company-2/logos/logo.png');
+  });
+
+  it('clears_the_legacy_logo_url_when_saving_a_storage_key', async () => {
+    const profile = createQuery({
+      data: { id: 'admin-1', role: 'company_admin', company_id: 'company-2' },
+      error: null,
+    });
+    const update = createQuery({
+      data: { ...company, logo_storage_key: 'company-2/logos/new.png' },
+      error: null,
+    });
+    mocks.from.mockReturnValueOnce(profile).mockReturnValueOnce(update);
+
+    await saveCompany({ logo_storage_key: 'company-2/logos/new.png' });
+
+    expect(update.update).toHaveBeenCalledWith({
+      logo_storage_key: 'company-2/logos/new.png',
+      logo_url: null,
+    });
   });
 });

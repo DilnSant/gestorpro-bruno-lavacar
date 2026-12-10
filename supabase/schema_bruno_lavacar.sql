@@ -2374,6 +2374,24 @@ BEGIN
       );
   END IF;
 
+  IF v_resource = 'notes' THEN
+    RETURN COALESCE(array_length(v_parts, 1), 0) = 3
+      AND v_resource_id IS NOT NULL
+      AND (
+        private.is_platform_admin()
+        OR (
+          v_role = 'company_admin'
+          AND private.current_company_id() = v_company_id
+        )
+      )
+      AND EXISTS (
+        SELECT 1
+        FROM public."Note" AS n
+        WHERE n.id = v_resource_id
+          AND n.company_id = v_company_id
+      );
+  END IF;
+
   IF v_resource <> 'service-orders'
      OR COALESCE(array_length(v_parts, 1), 0) < 3
      OR v_resource_id IS NULL THEN
@@ -2385,12 +2403,14 @@ END;
 $function$;
 
 GRANT USAGE ON SCHEMA private TO authenticated;
+GRANT EXECUTE ON FUNCTION private.can_access_storage_object(text, boolean) TO authenticated;
 
 REVOKE ALL ON FUNCTION private.current_app_role() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.current_company_id() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.is_platform_admin() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.can_manage_company(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.can_read_service_order(text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.can_access_storage_object(text, boolean) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.enforce_company_scope() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.set_updated_at() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.allocate_document_number(text, text) FROM PUBLIC, anon, authenticated;
@@ -2998,7 +3018,19 @@ VALUES (
   'bruno-private',
   false,
   10485760,
-  ARRAY['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+  ARRAY[
+    'image/jpeg',
+    'image/png',
+    'image/gif',
+    'image/webp',
+    'application/pdf',
+    'text/plain',
+    'text/csv',
+    'application/msword',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    'application/vnd.ms-excel',
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+  ]
 )
 ON CONFLICT (id) DO UPDATE
 SET name = EXCLUDED.name,
