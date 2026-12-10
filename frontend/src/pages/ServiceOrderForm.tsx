@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
-import DocumentForm, { type DocumentoBase } from '../components/DocumentForm';
+import DocumentForm, { type DocumentFormPayload } from '../components/DocumentForm';
+import { createServiceOrder, getServiceOrder, updateServiceOrder } from '../lib/services/serviceOrders';
+import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 
 const STATUS = [
   { value: 'pending', label: 'Aguardando (Na Fila)' },
   { value: 'in_progress', label: 'Em andamento (No Box)' },
+  { value: 'waiting_parts', label: 'Aguardando peças' },
   { value: 'completed', label: 'Finalizada (Pronto)' },
   { value: 'delivered', label: 'Finalizada (Entregue)' },
   { value: 'cancelled', label: 'Cancelada' },
@@ -19,13 +22,13 @@ const CAMPOS_DATA = [
   { name: 'completion_date', label: 'Conclusão' },
 ];
 
-type Ordem = DocumentoBase & { order_number?: string };
-
 const ServiceOrderForm = () => {
   const { id } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { user, selectedCompanyId } = useCompany();
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
 
   const deQuoteId = params.get('from_quote_id');
   const editando = Boolean(id);
@@ -38,7 +41,7 @@ const ServiceOrderForm = () => {
 
   const { data: ordem, isLoading } = useQuery({
     queryKey: ['service-order', id],
-    queryFn: () => api.get<Ordem>(`/api/service-orders/${id}`),
+    queryFn: () => getServiceOrder(id!),
     enabled: editando,
   });
 
@@ -77,10 +80,10 @@ const ServiceOrderForm = () => {
 
   if (editando && isLoading) return <p>Carregando ordem de serviço…</p>;
 
-  const salvar = async (dados: Record<string, unknown>) => {
+  const salvar = async (dados: DocumentFormPayload) => {
     const salva = editando
-      ? await api.put(`/api/service-orders/${id}`, dados)
-      : await api.post('/api/service-orders', dados);
+      ? await updateServiceOrder(id!, dados)
+      : await createServiceOrder(dados, targetCompanyId);
     queryClient.invalidateQueries({ queryKey: ['service-orders'] });
     queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     return salva;
@@ -98,6 +101,7 @@ const ServiceOrderForm = () => {
         statusOpcoes={STATUS}
         camposData={CAMPOS_DATA}
         mostrarResponsaveis={true}
+        somenteLeitura={editando && user?.role === 'staff'}
         onSalvar={salvar}
         voltarPara="/ordens-servico"
       />

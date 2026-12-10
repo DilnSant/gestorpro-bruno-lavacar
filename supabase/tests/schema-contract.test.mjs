@@ -56,3 +56,24 @@ test('defines tenant authorization, transactional RPCs, and protected storage', 
   assert.match(schema, /public = false/);
   assert.match(schema, /CREATE POLICY bruno_private_read\s+ON storage\.objects/);
 });
+
+test('exposes service-order transaction RPCs and blocks direct child writes', () => {
+  for (const rpc of [
+    'update_service_order',
+    'transition_service_order',
+    'delete_service_order',
+  ]) {
+    assert.match(schema, new RegExp(`FUNCTION public\\.${rpc}\\(`));
+  }
+  assert.match(schema, /FUNCTION public\.create_service_order\(\s*p_company_id text,\s*p_input jsonb\s*\)/);
+  assert.match(schema, /REVOKE ALL ON TABLE[\s\S]{0,800}public\."ServiceOrderItem"/);
+  const writeGrants = schema.match(
+    /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE([\s\S]*?)TO authenticated;/,
+  )?.[1];
+  assert.ok(writeGrants);
+  assert.doesNotMatch(writeGrants, /ServiceOrder/);
+  const readOnlyOrderGrants = schema.match(
+    /GRANT SELECT ON TABLE[\s\S]{0,500}public\."ServiceOrderItem"[\s\S]{0,100}TO authenticated;/,
+  )?.[0];
+  assert.ok(readOnlyOrderGrants);
+});

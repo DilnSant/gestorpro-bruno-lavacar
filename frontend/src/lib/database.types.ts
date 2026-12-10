@@ -557,8 +557,20 @@ export type Database = {
         Returns: Database['public']['Tables']['Client']['Row'];
       };
       create_service_order: {
-        Args: { p_input: Json };
+        Args: { p_company_id: string | null; p_input: Json };
         Returns: Database['public']['Tables']['ServiceOrder']['Row'];
+      };
+      update_service_order: {
+        Args: { p_id: string; p_input: Json };
+        Returns: Database['public']['Tables']['ServiceOrder']['Row'];
+      };
+      transition_service_order: {
+        Args: { p_id: string; p_status: string };
+        Returns: Database['public']['Tables']['ServiceOrder']['Row'];
+      };
+      delete_service_order: {
+        Args: { p_id: string };
+        Returns: undefined;
       };
       create_quote: {
         Args: { p_input: Json };

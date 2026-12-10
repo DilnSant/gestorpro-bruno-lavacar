@@ -76,6 +76,14 @@ CREATE TABLE IF NOT EXISTS public."Company" (
   CONSTRAINT company_id_nonempty CHECK (length(btrim(id)) > 0)
 );
 
+CREATE TABLE IF NOT EXISTS private.document_counters (
+  company_id text NOT NULL REFERENCES public."Company"(id) ON DELETE CASCADE,
+  document_type text NOT NULL CHECK (document_type IN ('service_order', 'quote')),
+  last_number bigint NOT NULL CHECK (last_number >= 0),
+  PRIMARY KEY (company_id, document_type)
+);
+REVOKE ALL ON TABLE private.document_counters FROM PUBLIC, anon, authenticated;
+
 CREATE TABLE IF NOT EXISTS public.profiles (
   id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   display_name text NOT NULL,
@@ -561,6 +569,12 @@ BEGIN
     RAISE EXCEPTION 'Empresa ou tipo de documento inválido.'
       USING ERRCODE = '22023';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public."Company" AS c WHERE c.id = p_company_id
+  ) THEN
+    RAISE EXCEPTION 'A empresa informada não existe.'
+      USING ERRCODE = '23503';
+  END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(
     pg_catalog.hashtextextended(p_company_id || ':' || p_kind, 0)
@@ -586,7 +600,16 @@ BEGIN
     WHERE q.company_id = p_company_id;
   END IF;
 
-  v_next_number := v_last_number + 1;
+  INSERT INTO private.document_counters (company_id, document_type, last_number)
+  VALUES (p_company_id, p_kind, v_last_number)
+  ON CONFLICT (company_id, document_type) DO NOTHING;
+
+  UPDATE private.document_counters AS counter
+  SET last_number = counter.last_number + 1
+  WHERE counter.company_id = p_company_id
+    AND counter.document_type = p_kind
+  RETURNING counter.last_number INTO v_next_number;
+
   RETURN v_prefix || lpad(v_next_number::text, 4, '0');
 END;
 $function$;
@@ -1083,7 +1106,11 @@ AS $function$
   SELECT private.create_client_with_vehicle(p_input);
 $function$;
 
-CREATE OR REPLACE FUNCTION private.create_service_order(p_input jsonb)
+DROP FUNCTION IF EXISTS private.create_service_order(jsonb);
+CREATE OR REPLACE FUNCTION private.create_service_order(
+  p_company_id text,
+  p_input jsonb
+)
 RETURNS public."ServiceOrder"
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -1110,6 +1137,8 @@ DECLARE
   v_vehicle public."Vehicle"%ROWTYPE;
   v_order public."ServiceOrder"%ROWTYPE;
   v_vehicle_description text;
+  v_responsible_ids jsonb;
+  v_responsible_id text;
 BEGIN
   IF (SELECT auth.uid()) IS NULL OR p_input IS NULL OR jsonb_typeof(p_input) <> 'object' THEN
     RAISE EXCEPTION 'Autenticação e dados válidos são obrigatórios.'
@@ -1121,7 +1150,7 @@ BEGIN
     RAISE EXCEPTION 'Papel sem permissão para criar ordens de serviço.'
       USING ERRCODE = '42501';
   END IF;
-  v_company_id := private.resolve_company(p_input->>'company_id');
+  v_company_id := private.resolve_company(p_company_id);
   v_client_id := NULLIF(btrim(p_input->>'client_id'), '');
   v_vehicle_id := NULLIF(btrim(p_input->>'vehicle_id'), '');
   IF v_client_id IS NULL OR v_vehicle_id IS NULL THEN
@@ -1242,6 +1271,32 @@ BEGIN
     );
   END LOOP;
 
+  v_responsible_ids := COALESCE(p_input->'responsible_ids', '[]'::jsonb);
+  IF jsonb_typeof(v_responsible_ids) <> 'array'
+     OR jsonb_array_length(v_responsible_ids) > 100 THEN
+    RAISE EXCEPTION 'A lista de responsáveis deve ser um array com até 100 pessoas.'
+      USING ERRCODE = '22023';
+  END IF;
+  FOR v_responsible_id IN
+    SELECT value #>> '{}'
+    FROM jsonb_array_elements(v_responsible_ids)
+  LOOP
+    IF v_responsible_id IS NULL OR NOT EXISTS (
+      SELECT 1
+      FROM public."TeamMember" AS tm
+      WHERE tm.id = v_responsible_id
+        AND tm.company_id = v_company_id
+        AND tm.active
+    ) THEN
+      RAISE EXCEPTION 'Um dos responsáveis não pertence à equipe ativa desta empresa.'
+        USING ERRCODE = '23503';
+    END IF;
+    INSERT INTO public."ServiceOrderResponsible" (
+      company_id, service_order_id, team_member_id
+    )
+    VALUES (v_company_id, v_order_id, v_responsible_id);
+  END LOOP;
+
   PERFORM private.recalculate_document_totals('service_order', v_order_id);
   SELECT * INTO v_order
   FROM public."ServiceOrder" AS so
@@ -1250,13 +1305,383 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.create_service_order(p_input jsonb)
-RETURNS public."ServiceOrder"
+CREATE OR REPLACE FUNCTION private.service_order_transition_allowed(
+  p_current_status text,
+  p_next_status text
+)
+RETURNS boolean
 LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT CASE p_current_status
+    WHEN 'pending' THEN p_next_status IN ('pending', 'in_progress', 'cancelled')
+    WHEN 'in_progress' THEN p_next_status IN ('in_progress', 'waiting_parts', 'completed', 'cancelled')
+    WHEN 'waiting_parts' THEN p_next_status IN ('waiting_parts', 'in_progress', 'completed', 'cancelled')
+    WHEN 'completed' THEN p_next_status IN ('completed', 'delivered')
+    WHEN 'delivered' THEN p_next_status = 'delivered'
+    WHEN 'cancelled' THEN p_next_status = 'cancelled'
+    ELSE false
+  END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.update_service_order(
+  p_id text,
+  p_input jsonb
+)
+RETURNS public."ServiceOrder"
+LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $function$
-  SELECT private.create_service_order(p_input);
+DECLARE
+  v_order public."ServiceOrder"%ROWTYPE;
+  v_client public."Client"%ROWTYPE;
+  v_vehicle public."Vehicle"%ROWTYPE;
+  v_company_id text;
+  v_client_id text;
+  v_vehicle_id text;
+  v_status text;
+  v_discount_cents integer;
+  v_items jsonb;
+  v_item record;
+  v_item_count integer := 0;
+  v_type text;
+  v_catalog_item_id text;
+  v_description text;
+  v_quantity numeric;
+  v_unit_price_cents integer;
+  v_position integer;
+  v_responsible_ids jsonb;
+  v_responsible_id text;
+  v_vehicle_description text;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL
+     OR private.current_app_role() NOT IN ('platform_admin', 'company_admin') THEN
+    RAISE EXCEPTION 'Apenas administradores podem atualizar ordens de serviço.'
+      USING ERRCODE = '42501';
+  END IF;
+  IF p_id IS NULL OR p_input IS NULL OR jsonb_typeof(p_input) <> 'object' THEN
+    RAISE EXCEPTION 'Ordem e dados válidos são obrigatórios.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_order
+  FROM public."ServiceOrder" AS so
+  WHERE so.id = p_id
+    AND (
+      private.is_platform_admin()
+      OR so.company_id = private.current_company_id()
+    )
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ordem de serviço não encontrada.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  v_company_id := v_order.company_id;
+  v_client_id := COALESCE(NULLIF(btrim(p_input->>'client_id'), ''), v_order.client_id);
+  v_vehicle_id := COALESCE(NULLIF(btrim(p_input->>'vehicle_id'), ''), v_order.vehicle_id);
+  SELECT * INTO v_client
+  FROM public."Client" AS c
+  WHERE c.id = v_client_id AND c.company_id = v_company_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Cliente não encontrado nesta empresa.'
+      USING ERRCODE = '23503';
+  END IF;
+  SELECT * INTO v_vehicle
+  FROM public."Vehicle" AS v
+  WHERE v.id = v_vehicle_id
+    AND v.company_id = v_company_id
+    AND v.client_id = v_client_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'O veículo não pertence ao cliente informado.'
+      USING ERRCODE = '23503';
+  END IF;
+
+  v_status := COALESCE(NULLIF(p_input->>'status', ''), v_order.status);
+  IF NOT private.service_order_transition_allowed(v_order.status, v_status) THEN
+    RAISE EXCEPTION 'Transição de status da ordem de serviço inválida.'
+      USING ERRCODE = '23514';
+  END IF;
+  v_discount_cents := COALESCE(
+    NULLIF(p_input->>'discount_cents', '')::integer,
+    v_order.discount_cents
+  );
+  IF v_discount_cents < 0 THEN
+    RAISE EXCEPTION 'O desconto não pode ser negativo.'
+      USING ERRCODE = '23514';
+  END IF;
+  v_items := p_input->'items';
+  IF v_items IS NULL OR jsonb_typeof(v_items) <> 'array'
+     OR jsonb_array_length(v_items) > 500 THEN
+    RAISE EXCEPTION 'A lista de itens deve ser um array com até 500 itens.'
+      USING ERRCODE = '22023';
+  END IF;
+  v_responsible_ids := COALESCE(p_input->'responsible_ids', '[]'::jsonb);
+  IF jsonb_typeof(v_responsible_ids) <> 'array'
+     OR jsonb_array_length(v_responsible_ids) > 100 THEN
+    RAISE EXCEPTION 'A lista de responsáveis deve ser um array com até 100 pessoas.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  DELETE FROM public."ServiceOrderItem" AS soi
+  WHERE soi.service_order_id = v_order.id AND soi.company_id = v_company_id;
+  DELETE FROM public."ServiceOrderResponsible" AS sor
+  WHERE sor.service_order_id = v_order.id AND sor.company_id = v_company_id;
+
+  v_vehicle_description := concat_ws(
+    ' ',
+    NULLIF(v_vehicle.brand, ''),
+    NULLIF(v_vehicle.model, ''),
+    v_vehicle.year::text
+  );
+  FOR v_item IN
+    SELECT item.value, item.ordinality
+    FROM jsonb_array_elements(v_items) WITH ORDINALITY AS item(value, ordinality)
+  LOOP
+    v_item_count := v_item_count + 1;
+    IF jsonb_typeof(v_item.value) <> 'object' THEN
+      RAISE EXCEPTION 'O item % deve ser um objeto.', v_item_count
+        USING ERRCODE = '22023';
+    END IF;
+    v_type := v_item.value->>'type';
+    v_description := btrim(COALESCE(v_item.value->>'description', ''));
+    v_catalog_item_id := NULLIF(btrim(v_item.value->>'catalog_item_id'), '');
+    v_quantity := COALESCE(NULLIF(v_item.value->>'quantity', '')::numeric, 1);
+    v_unit_price_cents := NULLIF(v_item.value->>'unit_price_cents', '')::integer;
+    v_position := COALESCE(
+      NULLIF(v_item.value->>'position', '')::integer,
+      (v_item.ordinality - 1)::integer
+    );
+    IF v_type IS NULL
+       OR v_type NOT IN ('service', 'part')
+       OR v_description = ''
+       OR v_quantity <= 0
+       OR v_quantity > 1000000
+       OR v_unit_price_cents IS NULL
+       OR v_unit_price_cents < 0
+       OR v_position < 0 THEN
+      RAISE EXCEPTION 'O item % contém tipo, descrição, quantidade ou preço inválido.', v_item_count
+        USING ERRCODE = '22023';
+    END IF;
+    IF v_catalog_item_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public."CatalogItem" AS ci
+      WHERE ci.id = v_catalog_item_id AND ci.company_id = v_company_id
+    ) THEN
+      RAISE EXCEPTION 'O item de catálogo informado não pertence a esta empresa.'
+        USING ERRCODE = '23503';
+    END IF;
+    INSERT INTO public."ServiceOrderItem" (
+      company_id, service_order_id, type, catalog_item_id, description,
+      quantity, unit_price_cents, position
+    )
+    VALUES (
+      v_company_id, v_order.id, v_type, v_catalog_item_id, v_description,
+      v_quantity, v_unit_price_cents, v_position
+    );
+  END LOOP;
+
+  FOR v_responsible_id IN
+    SELECT value #>> '{}'
+    FROM jsonb_array_elements(v_responsible_ids)
+  LOOP
+    IF v_responsible_id IS NULL OR NOT EXISTS (
+      SELECT 1
+      FROM public."TeamMember" AS tm
+      WHERE tm.id = v_responsible_id
+        AND tm.company_id = v_company_id
+        AND tm.active
+    ) THEN
+      RAISE EXCEPTION 'Um dos responsáveis não pertence à equipe ativa desta empresa.'
+        USING ERRCODE = '23503';
+    END IF;
+    INSERT INTO public."ServiceOrderResponsible" (
+      company_id, service_order_id, team_member_id
+    )
+    VALUES (v_company_id, v_order.id, v_responsible_id);
+  END LOOP;
+
+  UPDATE public."ServiceOrder" AS so
+  SET client_id = v_client.id,
+      vehicle_id = v_vehicle.id,
+      client_name_snapshot = v_client.name,
+      vehicle_plate_snapshot = v_vehicle.plate,
+      vehicle_desc_snapshot = COALESCE(NULLIF(v_vehicle_description, ''), 'Veículo sem descrição'),
+      client_phone_snapshot = v_client.phone,
+      vehicle_color_snapshot = v_vehicle.color,
+      vehicle_porte_snapshot = v_vehicle.porte,
+      vehicle_km_snapshot = v_vehicle.km,
+      status = v_status,
+      entry_date = NULLIF(p_input->>'entry_date', '')::timestamptz,
+      entry_time = NULLIF(p_input->>'entry_time', ''),
+      estimated_date = NULLIF(p_input->>'estimated_date', '')::timestamptz,
+      completion_date = CASE
+        WHEN v_status = 'completed' AND v_order.completion_date IS NULL
+          THEN COALESCE(NULLIF(p_input->>'completion_date', '')::timestamptz, now())
+        ELSE NULLIF(p_input->>'completion_date', '')::timestamptz
+      END,
+      checklist_avarias = NULLIF(p_input->>'checklist_avarias', ''),
+      payment_method = NULLIF(p_input->>'payment_method', ''),
+      description = NULLIF(p_input->>'description', ''),
+      notes = NULLIF(p_input->>'notes', ''),
+      discount_cents = v_discount_cents
+  WHERE so.id = v_order.id;
+
+  PERFORM private.recalculate_document_totals('service_order', v_order.id);
+  SELECT * INTO v_order
+  FROM public."ServiceOrder" AS so
+  WHERE so.id = p_id;
+  RETURN v_order;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.transition_service_order(
+  p_id text,
+  p_status text
+)
+RETURNS public."ServiceOrder"
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_order public."ServiceOrder"%ROWTYPE;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL
+     OR private.current_app_role() NOT IN ('platform_admin', 'company_admin') THEN
+    RAISE EXCEPTION 'Apenas administradores podem alterar o status da ordem.'
+      USING ERRCODE = '42501';
+  END IF;
+  IF p_status NOT IN ('pending', 'in_progress', 'waiting_parts', 'completed', 'delivered', 'cancelled') THEN
+    RAISE EXCEPTION 'Status de ordem de serviço inválido.'
+      USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_order
+  FROM public."ServiceOrder" AS so
+  WHERE so.id = p_id
+    AND (
+      private.is_platform_admin()
+      OR so.company_id = private.current_company_id()
+    )
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ordem de serviço não encontrada.'
+      USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT private.service_order_transition_allowed(v_order.status, p_status) THEN
+    RAISE EXCEPTION 'Transição de status da ordem de serviço inválida.'
+      USING ERRCODE = '23514';
+  END IF;
+  UPDATE public."ServiceOrder" AS so
+  SET status = p_status,
+      completion_date = CASE
+        WHEN p_status = 'completed' THEN COALESCE(so.completion_date, now())
+        ELSE so.completion_date
+      END
+  WHERE so.id = v_order.id
+  RETURNING * INTO v_order;
+  RETURN v_order;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.delete_service_order(p_id text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_order public."ServiceOrder"%ROWTYPE;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL
+     OR private.current_app_role() NOT IN ('platform_admin', 'company_admin') THEN
+    RAISE EXCEPTION 'Apenas administradores podem excluir ordens de serviço.'
+      USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_order
+  FROM public."ServiceOrder" AS so
+  WHERE so.id = p_id
+    AND (
+      private.is_platform_admin()
+      OR so.company_id = private.current_company_id()
+    )
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Ordem de serviço não encontrada.'
+      USING ERRCODE = 'P0002';
+  END IF;
+  IF v_order.from_quote_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Uma ordem convertida de orçamento não pode ser excluída.'
+      USING ERRCODE = '55000';
+  END IF;
+  DELETE FROM public."ServiceOrder" AS so
+  WHERE so.id = v_order.id;
+END;
+$function$;
+
+DROP FUNCTION IF EXISTS public.create_service_order(jsonb);
+CREATE OR REPLACE FUNCTION public.create_service_order(
+  p_company_id text,
+  p_input jsonb
+)
+RETURNS public."ServiceOrder"
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Autenticação é obrigatória.'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN private.create_service_order(p_company_id, p_input);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_service_order(p_id text, p_input jsonb)
+RETURNS public."ServiceOrder"
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Autenticação é obrigatória.'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN private.update_service_order(p_id, p_input);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.transition_service_order(p_id text, p_status text)
+RETURNS public."ServiceOrder"
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Autenticação é obrigatória.'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN private.transition_service_order(p_id, p_status);
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.delete_service_order(p_id text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Autenticação é obrigatória.'
+      USING ERRCODE = '42501';
+  END IF;
+  PERFORM private.delete_service_order(p_id);
+END;
 $function$;
 
 CREATE OR REPLACE FUNCTION public.create_quote(p_input jsonb)
@@ -1676,7 +2101,15 @@ REVOKE ALL ON FUNCTION private.guard_document_totals() FROM PUBLIC, anon, authen
 REVOKE ALL ON FUNCTION private.validate_document_discount() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.resolve_company(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.create_client_with_vehicle(jsonb) FROM PUBLIC, anon, authenticated;
-REVOKE ALL ON FUNCTION private.create_service_order(jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.create_service_order(text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.service_order_transition_allowed(text, text)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.update_service_order(text, jsonb)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.transition_service_order(text, text)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.delete_service_order(text)
+  FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.can_access_storage_object(text, boolean) FROM PUBLIC, anon;
 
 GRANT EXECUTE ON FUNCTION private.current_app_role() TO authenticated;
@@ -1867,11 +2300,13 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public."Upload",
   public."Note",
   public."Quote",
-  public."QuoteItem",
+  public."QuoteItem"
+TO authenticated;
+GRANT SELECT ON TABLE
+  public."ServiceOrder",
   public."ServiceOrderItem",
   public."ServiceOrderResponsible"
 TO authenticated;
-GRANT SELECT, UPDATE, DELETE ON TABLE public."ServiceOrder" TO authenticated;
 
 -- If the old Express schema is already present, lock down password hashes and
 -- binary upload payloads instead of accidentally exposing them through PostgREST.
@@ -2157,12 +2592,18 @@ CREATE POLICY uploads_delete_admin
 -- Staff can only read rows belonging to their own OS; order creation is RPC-only.
 -- Direct INSERT on ServiceOrder is intentionally not granted to authenticated.
 
-REVOKE ALL ON FUNCTION public.create_service_order(jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_service_order(text, jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.update_service_order(text, jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.transition_service_order(text, text) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_service_order(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.create_quote(jsonb) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.recalculate_service_order_totals(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.recalculate_quote_totals(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.convert_quote_to_service_order(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.create_service_order(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_service_order(text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.update_service_order(text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.transition_service_order(text, text) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_service_order(text) TO authenticated;
 REVOKE ALL ON FUNCTION public.create_client_with_vehicle(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_client_with_vehicle(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_quote(jsonb) TO authenticated;

@@ -2,36 +2,21 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit, FileText, MessageCircle, Plus, Printer, Search, Trash2 } from 'lucide-react';
-import { api, formatarData, formatarMoeda, lerItens, whatsappUrl, type Item } from '../lib/api';
+import { formatarData, formatarMoeda, lerItens, whatsappUrl } from '../lib/api';
+import {
+  deleteServiceOrder,
+  listServiceOrders,
+  transitionServiceOrder,
+  type ServiceOrder,
+  type ServiceOrderStatus,
+} from '../lib/services/serviceOrders';
+import { useCompany } from '../context/CompanyContext';
 import StatusBadge, { rotuloStatus } from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 import DocumentPrintA4, { type DocumentoImprimivel } from '../components/DocumentPrintA4';
 
-type Ordem = {
-  id: string;
-  order_number: string;
-  client_name: string;
-  client_phone?: string | null;
-  vehicle_info: string;
-  vehicle_plate: string;
-  vehicle_desc?: string;
-  vehicle_color?: string | null;
-  vehicle_porte?: string | null;
-  vehicle_km?: number | null;
-  checklist_avarias?: string | null;
-  payment_method?: string | null;
-  entry_time?: string | null;
-  entry_date: string | null;
-  estimated_date?: string | null;
-  description?: string | null;
-  notes?: string | null;
-  status: string;
-  discount: number;
-  total_amount: number;
-  items?: Item[];
-  responsibles?: { id: string; name: string; role: string }[];
-};
+type Ordem = ServiceOrder;
 
 const FILTROS_STATUS = [
   { key: 'todas', label: 'Todas' },
@@ -40,20 +25,41 @@ const FILTROS_STATUS = [
   { key: 'completed', label: 'Finalizada' },
 ];
 
+const TRANSICOES: Record<ServiceOrderStatus, ServiceOrderStatus[]> = {
+  pending: ['pending', 'in_progress', 'cancelled'],
+  in_progress: ['in_progress', 'waiting_parts', 'completed', 'cancelled'],
+  waiting_parts: ['waiting_parts', 'in_progress', 'completed', 'cancelled'],
+  completed: ['completed', 'delivered'],
+  delivered: ['delivered'],
+  cancelled: ['cancelled'],
+};
+
+const ROTULOS_STATUS: Record<ServiceOrderStatus, string> = {
+  pending: 'Aguardando (Na Fila)',
+  in_progress: 'Em andamento (No Box)',
+  waiting_parts: 'Aguardando peças',
+  completed: 'Finalizada (Pronto)',
+  delivered: 'Finalizada (Entregue)',
+  cancelled: 'Cancelada',
+};
+
 const ServiceOrders = () => {
   const queryClient = useQueryClient();
+  const { user, selectedCompanyId } = useCompany();
+  const podeGerenciar = user?.role !== 'staff';
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const [busca, setBusca] = useState('');
   const [filtroStatus, setFiltroStatus] = useState('todas');
   const [erro, setErro] = useState('');
   const [paraImprimir, setParaImprimir] = useState<DocumentoImprimivel | null>(null);
 
   const { data: ordens = [], isLoading } = useQuery({
-    queryKey: ['service-orders'],
-    queryFn: () => api.get<Ordem[]>('/api/service-orders'),
+    queryKey: ['service-orders', targetCompanyId],
+    queryFn: () => listServiceOrders({ targetCompanyId }),
   });
 
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/service-orders/${id}`),
+    mutationFn: deleteServiceOrder,
     onSuccess: () => {
       setErro('');
       queryClient.invalidateQueries({ queryKey: ['service-orders'] });
@@ -63,8 +69,8 @@ const ServiceOrders = () => {
   });
 
   const mudarStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      api.patch(`/api/service-orders/${id}/status`, { status }),
+    mutationFn: ({ id, status }: { id: string; status: ServiceOrderStatus }) =>
+      transitionServiceOrder(id, status),
     onSuccess: () => {
       setErro('');
       queryClient.invalidateQueries({ queryKey: ['service-orders'] });
@@ -230,18 +236,16 @@ const ServiceOrders = () => {
                         <td className="py-3 px-3">
                           <div className="flex flex-col gap-1">
                             <StatusBadge status={os.status} />
-                            <select
+                            {podeGerenciar && <select
                               aria-label={`Trocar status da ${os.order_number}`}
                               value={os.status}
-                              onChange={(e) => mudarStatus.mutate({ id: os.id, status: e.target.value })}
+                              onChange={(e) => mudarStatus.mutate({ id: os.id, status: e.target.value as ServiceOrderStatus })}
                               className="text-[11px] border border-slate-200 rounded px-1.5 py-0.5 bg-white text-slate-600"
                             >
-                              <option value="pending">Aguardando (Na Fila)</option>
-                              <option value="in_progress">Em andamento (No Box)</option>
-                              <option value="completed">Finalizada (Pronto)</option>
-                              <option value="delivered">Finalizada (Entregue)</option>
-                              <option value="cancelled">Cancelada</option>
-                            </select>
+                              {TRANSICOES[os.status].map((status) => (
+                                <option key={status} value={status}>{ROTULOS_STATUS[status]}</option>
+                              ))}
+                            </select>}
                           </div>
                         </td>
                         <td className="py-3 px-3">
@@ -263,14 +267,14 @@ const ServiceOrders = () => {
                             >
                               <MessageCircle size={16} />
                             </a>
-                            <Link
+                            {podeGerenciar && <Link
                               to={`/ordens-servico/${os.id}`}
                               title="Editar"
                               className="p-1.5 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-emerald-600"
                             >
                               <Edit size={16} />
-                            </Link>
-                            <button
+                            </Link>}
+                            {podeGerenciar && <button
                               type="button"
                               onClick={() => {
                                 if (confirm(`Excluir a ordem ${os.order_number}?`)) {
@@ -281,7 +285,7 @@ const ServiceOrders = () => {
                               className="p-1.5 rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600"
                             >
                               <Trash2 size={16} />
-                            </button>
+                            </button>}
                           </div>
                         </td>
                       </tr>

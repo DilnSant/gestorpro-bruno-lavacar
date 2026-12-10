@@ -18,13 +18,28 @@ export type DocumentoBase = {
   checklist_avarias?: string | null;
   payment_method?: string | null;
   entry_time?: string | null;
-  items?: string | null;
+  items?: string | Item[] | null;
   discount?: number;
   entry_date?: string | null;
   estimated_date?: string | null;
   completion_date?: string | null;
   valid_until?: string | null;
   responsibles?: { id: string; name: string; role: string }[];
+};
+
+export type DocumentFormPayload = {
+  client_id: string;
+  vehicle_id: string;
+  status: string;
+  description: string;
+  notes: string;
+  checklist_avarias: string;
+  payment_method: string;
+  entry_time: string | null;
+  responsible_ids?: string[];
+  discount: number;
+  items: Item[];
+  [key: string]: string | number | Item[] | string[] | null | undefined;
 };
 
 type CampoData = { name: string; label: string };
@@ -37,7 +52,7 @@ type Props = {
   mostrarResponsaveis?: boolean;
   somenteLeitura?: boolean;
   aviso?: string;
-  onSalvar: (dados: Record<string, unknown>) => Promise<unknown>;
+  onSalvar: (dados: DocumentFormPayload) => Promise<unknown>;
   voltarPara: string;
 };
 
