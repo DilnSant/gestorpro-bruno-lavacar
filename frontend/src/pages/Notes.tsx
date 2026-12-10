@@ -2,22 +2,18 @@ import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, StickyNote, Paperclip, X } from 'lucide-react';
 import { api, formatarData, type ArquivoEnviado } from '../lib/api';
+import { deleteNote, listNotes, saveNote, type Note, type NoteDraft } from '../lib/services/notes';
+import { listClients } from '../lib/services/clients';
+import { listVehicles } from '../lib/services/vehicles';
+import { listServiceOrders } from '../lib/services/serviceOrders';
+import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import { SkeletonCards } from '../components/Skeleton';
 
-type Nota = {
-  id: string;
-  title: string;
-  content: string | null;
-  type: string;
-  related_id: string | null;
-  /** Já resolvidos pelo servidor, com URL assinada pronta para o <a href>. */
-  files: ArquivoEnviado[];
-  createdAt: string;
-};
+type Nota = Note;
 
-const TIPOS = [
+const TIPOS: { value: Note['type']; label: string }[] = [
   { value: 'general', label: 'Geral' },
   { value: 'service_order', label: 'Ordem de serviço' },
   { value: 'client', label: 'Cliente' },
@@ -28,6 +24,8 @@ const rotuloTipo = (tipo: string) => TIPOS.find((t) => t.value === tipo)?.label 
 
 const Notes = () => {
   const queryClient = useQueryClient();
+  const { selectedCompanyId } = useCompany();
+  const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const [busca, setBusca] = useState('');
   const [tipo, setTipo] = useState('');
   const [aberto, setAberto] = useState(false);
@@ -35,7 +33,7 @@ const Notes = () => {
   const [anexos, setAnexos] = useState<ArquivoEnviado[]>([]);
   const [enviandoArquivo, setEnviandoArquivo] = useState(false);
   const [erro, setErro] = useState('');
-  const [tipoSelecionado, setTipoSelecionado] = useState('general');
+  const [tipoSelecionado, setTipoSelecionado] = useState<Note['type']>('general');
   const [vinculo, setVinculo] = useState('');
 
   // As listas para o seletor de vínculo só são buscadas quando o tipo escolhido
@@ -43,20 +41,20 @@ const Notes = () => {
   const precisaDe = (t: string) => aberto && tipoSelecionado === t;
 
   const { data: clientes = [], isLoading: carregandoClientes } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => api.get<{ id: string; name: string }[]>('/api/clients'),
+    queryKey: ['clients', selectedCompanyId],
+    queryFn: () => listClients(scope),
     enabled: precisaDe('client'),
   });
 
   const { data: veiculos = [], isLoading: carregandoVeiculos } = useQuery({
-    queryKey: ['vehicles'],
-    queryFn: () => api.get<{ id: string; plate: string; brand: string | null; model: string | null }[]>('/api/vehicles'),
+    queryKey: ['vehicles', selectedCompanyId],
+    queryFn: () => listVehicles(scope),
     enabled: precisaDe('vehicle'),
   });
 
   const { data: ordens = [], isLoading: carregandoOrdens } = useQuery({
-    queryKey: ['service-orders'],
-    queryFn: () => api.get<{ id: string; order_number: string; client_name: string | null }[]>('/api/service-orders'),
+    queryKey: ['service-orders', selectedCompanyId],
+    queryFn: () => listServiceOrders(scope),
     enabled: precisaDe('service_order'),
   });
 
@@ -82,23 +80,22 @@ const Notes = () => {
   }, [tipoSelecionado, clientes, veiculos, ordens]);
 
   const { data: notas = [], isLoading } = useQuery({
-    queryKey: ['notes'],
-    queryFn: () => api.get<Nota[]>('/api/notes'),
+    queryKey: ['notes', selectedCompanyId],
+    queryFn: () => listNotes(scope),
   });
 
   const salvar = useMutation({
-    mutationFn: (dados: Record<string, unknown>) =>
-      editando ? api.put(`/api/notes/${editando.id}`, dados) : api.post('/api/notes', dados),
+    mutationFn: (dados: NoteDraft) => saveNote(editando?.id ?? null, dados, scope),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['notes'] });
+      queryClient.invalidateQueries({ queryKey: ['notes', selectedCompanyId] });
       fechar();
     },
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível salvar.'),
   });
 
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/notes/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notes'] }),
+    mutationFn: (id: string) => deleteNote(id, scope),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['notes', selectedCompanyId] }),
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível excluir.'),
   });
 
@@ -147,8 +144,8 @@ const Notes = () => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     salvar.mutate({
-      title: form.get('title'),
-      content: form.get('content'),
+      title: String(form.get('title') ?? ''),
+      content: typeof form.get('content') === 'string' ? String(form.get('content')) : null,
       type: tipoSelecionado,
       // Nota geral não carrega vínculo, mesmo que um tenha sido escolhido antes
       // de a pessoa trocar o tipo.
@@ -286,7 +283,8 @@ const Notes = () => {
                     name="type"
                     value={tipoSelecionado}
                     onChange={(e) => {
-                      setTipoSelecionado(e.target.value);
+                      const selected = TIPOS.find((item) => item.value === e.target.value);
+                      if (selected) setTipoSelecionado(selected.value);
                       // Trocar o tipo invalida o vínculo: uma OS não é um cliente.
                       setVinculo('');
                     }}

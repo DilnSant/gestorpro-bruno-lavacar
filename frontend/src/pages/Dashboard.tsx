@@ -1,36 +1,20 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Droplets, CheckCircle2, Plus, Sparkles } from 'lucide-react';
-import { api, formatarMoeda } from '../lib/api';
+import { formatarMoeda } from '../lib/api';
+import { getDashboardSummary } from '../lib/services/reports';
+import { useCompany } from '../context/CompanyContext';
 import StatusBadge from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 
-type Resumo = {
-  open_orders: number;
-  completed_this_month: number;
-  revenue_this_month: number;
-  total_clients: number;
-  by_status: Record<string, number>;
-  recent_orders: {
-    id: string;
-    order_number: string;
-    client_name: string | null;
-    vehicle_info: string | null;
-    vehicle_plate?: string;
-    vehicle_desc?: string;
-    vehicle_color?: string | null;
-    responsibles?: string[];
-    status: string;
-    entry_date: string | null;
-    total_amount: number;
-  }[];
-};
-
 const Dashboard = () => {
+  const { user, selectedCompanyId } = useCompany();
+  const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
+  const isStaff = user?.role === 'staff';
   const { data, isLoading, error } = useQuery({
-    queryKey: ['dashboard'],
-    queryFn: () => api.get<Resumo>('/api/company/dashboard'),
+    queryKey: ['dashboard', selectedCompanyId],
+    queryFn: () => getDashboardSummary(scope),
   });
 
   const aguardando = (data?.by_status?.pending ?? 0) + (data?.by_status?.waiting_parts ?? 0);
@@ -144,7 +128,7 @@ const Dashboard = () => {
                   <th className="py-2.5 px-3">Cliente</th>
                   <th className="py-2.5 px-3">Veículo / Placa / Cor</th>
                   <th className="py-2.5 px-3">Responsáveis</th>
-                  <th className="py-2.5 px-3">Valor</th>
+                  {!isStaff && <th className="py-2.5 px-3">Valor</th>}
                   <th className="py-2.5 px-3">Status</th>
                 </tr>
               </thead>
@@ -173,9 +157,11 @@ const Dashboard = () => {
                         ? os.responsibles.join(', ')
                         : '—'}
                     </td>
-                    <td className="py-3 px-3 font-bold text-amber-600">
-                      {formatarMoeda(os.total_amount)}
-                    </td>
+                    {!isStaff && (
+                      <td className="py-3 px-3 font-bold text-amber-600">
+                        {formatarMoeda(os.total_amount)}
+                      </td>
+                    )}
                     <td className="py-3 px-3">
                       <StatusBadge status={os.status} />
                     </td>

@@ -1,29 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
+import { getCompany, saveCompany } from '../lib/services/company';
+import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
-
-type Empresa = {
-  id: string;
-  /** Referência persistida. É esta que volta no PUT. */
-  logo_url: string | null;
-  /** URL assinada, só para renderizar. Gravá-la daria link morto em uma hora. */
-  logo_view_url: string | null;
-  name: string;
-  slogan: string | null;
-  primary_color: string;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  city_state: string | null;
-  website: string | null;
-  instagram: string | null;
-  facebook: string | null;
-  cnpj: string | null;
-};
 
 const CompanySettings = () => {
   const queryClient = useQueryClient();
+  const { selectedCompanyId } = useCompany();
+  const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   // Duas variáveis de propósito: a referência que se persiste e a URL assinada
   // que se renderiza. Confundi-las grava no banco um link que expira.
   const [logoRef, setLogoRef] = useState<string | null>(null);
@@ -34,8 +19,8 @@ const CompanySettings = () => {
   const [sucesso, setSucesso] = useState('');
 
   const { data: empresa, isLoading } = useQuery({
-    queryKey: ['company'],
-    queryFn: () => api.get<Empresa>('/api/company'),
+    queryKey: ['company', selectedCompanyId],
+    queryFn: () => getCompany(scope),
   });
 
   useEffect(() => {
@@ -47,9 +32,9 @@ const CompanySettings = () => {
   }, [empresa]);
 
   const salvar = useMutation({
-    mutationFn: (dados: Record<string, unknown>) => api.put<Empresa>('/api/company', dados),
+    mutationFn: (dados: Parameters<typeof saveCompany>[0]) => saveCompany(dados, scope),
     onSuccess: (atualizada) => {
-      queryClient.invalidateQueries({ queryKey: ['company'] });
+      queryClient.invalidateQueries({ queryKey: ['company', selectedCompanyId] });
       // A cor primária é uma CSS custom property — aplicar já evita o usuário
       // precisar recarregar para ver o efeito.
       document.documentElement.style.setProperty('--primary-color', atualizada.primary_color);
@@ -82,16 +67,16 @@ const CompanySettings = () => {
     setSucesso('');
     const form = new FormData(e.currentTarget);
     salvar.mutate({
-      name: form.get('name'),
-      slogan: form.get('slogan'),
-      phone: form.get('phone'),
-      email: form.get('email'),
-      cnpj: form.get('cnpj'),
-      address: form.get('address'),
-      city_state: form.get('city_state'),
-      website: form.get('website'),
-      instagram: form.get('instagram'),
-      facebook: form.get('facebook'),
+      name: String(form.get('name') ?? ''),
+      slogan: formText(form.get('slogan')),
+      phone: formText(form.get('phone')),
+      email: formText(form.get('email')),
+      cnpj: formText(form.get('cnpj')),
+      address: formText(form.get('address')),
+      city_state: formText(form.get('city_state')),
+      website: formText(form.get('website')),
+      instagram: formText(form.get('instagram')),
+      facebook: formText(form.get('facebook')),
       primary_color: cor,
       logo_url: logoRef,
     });
@@ -225,3 +210,7 @@ const CompanySettings = () => {
 };
 
 export default CompanySettings;
+
+function formText(value: FormDataEntryValue | null) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}

@@ -88,3 +88,20 @@ test('exposes service-order transaction RPCs and blocks direct child writes', ()
   )?.[0];
   assert.ok(readOnlyOrderGrants);
 });
+
+test('enforces tenant-safe note relations and explicit company update checks', () => {
+  assert.match(schema, /FUNCTION private\.validate_note_related_scope\(\)/);
+  assert.match(schema, /CREATE TRIGGER trg_note_related_scope/);
+  assert.match(schema, /c\.id = NEW\.related_id AND c\.company_id = NEW\.company_id/);
+  assert.match(schema, /v\.id = NEW\.related_id AND v\.company_id = NEW\.company_id/);
+  assert.match(schema, /so\.id = NEW\.related_id AND so\.company_id = NEW\.company_id/);
+  assert.match(
+    schema,
+    /CREATE POLICY company_update_admin[\s\S]*?FOR UPDATE[\s\S]*?USING \([\s\S]*?\)[\s\S]*?WITH CHECK \(/,
+  );
+  assert.match(
+    schema,
+    /CREATE POLICY notes_manage_admin[\s\S]*?FOR ALL[\s\S]*?USING \([\s\S]*?\)[\s\S]*?WITH CHECK \(/,
+  );
+  assert.doesNotMatch(schema, /CREATE\s+(?:OR REPLACE\s+)?VIEW\s/i);
+});

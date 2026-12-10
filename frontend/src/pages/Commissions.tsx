@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Printer, Percent } from 'lucide-react';
-import { api, formatarData, formatarMoeda, type TeamMember } from '../lib/api';
+import { formatarData, formatarMoeda } from '../lib/api';
+import { getCommissions } from '../lib/services/reports';
+import { listTeamMembers } from '../lib/services/team';
+import { useCompany } from '../context/CompanyContext';
 import PrintHeaderA4 from '../components/PrintHeaderA4';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
@@ -11,42 +14,22 @@ const MESES = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
 
-type RespostaComissoes = {
-  month: number;
-  year: number;
-  responsible: TeamMember | null;
-  orders_count: number;
-  total_revenue: number;
-  total_commission: number;
-  orders: {
-    id: string;
-    order_number: string;
-    client_name: string;
-    vehicle_plate: string;
-    vehicle_desc: string;
-    date: string;
-    total_amount: number;
-    commission_amount: number;
-  }[];
-};
-
 const Commissions = () => {
+  const { selectedCompanyId } = useCompany();
+  const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const agora = new Date();
   const [teamMemberId, setTeamMemberId] = useState('');
   const [month, setMonth] = useState(agora.getMonth() + 1);
   const [year, setYear] = useState(agora.getFullYear());
 
   const { data: equipe = [] } = useQuery({
-    queryKey: ['team', 'active'],
-    queryFn: () => api.get<TeamMember[]>('/api/team?active=true'),
+    queryKey: ['team', 'active', selectedCompanyId],
+    queryFn: () => listTeamMembers(scope, true),
   });
 
   const { data, isLoading } = useQuery({
-    queryKey: ['commissions', teamMemberId, month, year],
-    queryFn: () =>
-      api.get<RespostaComissoes>(
-        `/api/reports/commissions?teamMemberId=${teamMemberId}&month=${month}&year=${year}`,
-      ),
+    queryKey: ['commissions', selectedCompanyId, teamMemberId, month, year],
+    queryFn: () => getCommissions(month, year, teamMemberId, scope),
   });
 
   const tituloPeriodo = `${MESES[month - 1]} / ${year}`;

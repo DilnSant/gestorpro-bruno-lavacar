@@ -2483,6 +2483,58 @@ DROP TRIGGER IF EXISTS trg_note_company_scope ON public."Note";
 CREATE TRIGGER trg_note_company_scope
   BEFORE INSERT OR UPDATE ON public."Note"
   FOR EACH ROW EXECUTE FUNCTION private.enforce_company_scope();
+
+CREATE OR REPLACE FUNCTION private.validate_note_related_scope()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_exists boolean;
+BEGIN
+  IF NEW.type = 'general' THEN
+    IF NEW.related_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Notas gerais não podem apontar para um registro.'
+        USING ERRCODE = '23503';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.related_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  IF NEW.type = 'client' THEN
+    SELECT EXISTS (
+      SELECT 1 FROM public."Client" AS c
+      WHERE c.id = NEW.related_id AND c.company_id = NEW.company_id
+    ) INTO v_exists;
+  ELSIF NEW.type = 'vehicle' THEN
+    SELECT EXISTS (
+      SELECT 1 FROM public."Vehicle" AS v
+      WHERE v.id = NEW.related_id AND v.company_id = NEW.company_id
+    ) INTO v_exists;
+  ELSIF NEW.type = 'service_order' THEN
+    SELECT EXISTS (
+      SELECT 1 FROM public."ServiceOrder" AS so
+      WHERE so.id = NEW.related_id AND so.company_id = NEW.company_id
+    ) INTO v_exists;
+  ELSE
+    v_exists := false;
+  END IF;
+
+  IF NOT COALESCE(v_exists, false) THEN
+    RAISE EXCEPTION 'O registro vinculado não pertence à empresa da nota.'
+      USING ERRCODE = '23503';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_note_related_scope ON public."Note";
+CREATE TRIGGER trg_note_related_scope
+  BEFORE INSERT OR UPDATE ON public."Note"
+  FOR EACH ROW EXECUTE FUNCTION private.validate_note_related_scope();
 DROP TRIGGER IF EXISTS trg_quote_a_company_scope ON public."Quote";
 CREATE TRIGGER trg_quote_a_company_scope
   BEFORE INSERT OR UPDATE ON public."Quote"

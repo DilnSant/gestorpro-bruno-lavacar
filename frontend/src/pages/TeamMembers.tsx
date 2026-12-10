@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit, Plus, Trash2, UserCheck, X } from 'lucide-react';
-import { api, type TeamMember } from '../lib/api';
+import { Edit, MailPlus, Plus, Trash2, UserCheck, X } from 'lucide-react';
+import { deleteTeamMember, inviteStaff, listTeamMembers, saveTeamMember, type TeamMemberDraft, type TeamMemberRow } from '../lib/services/team';
+import { useCompany } from '../context/CompanyContext';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 
@@ -9,7 +10,12 @@ const FUNCOES = ['Lavador', 'Polidor', 'Detalhador', 'Higienizador', 'Gerente'];
 
 const TeamMembers = () => {
   const queryClient = useQueryClient();
+  const { user, selectedCompanyId } = useCompany();
+  const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const [modalAberto, setModalAberto] = useState(false);
+  const [conviteAberto, setConviteAberto] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [role, setRole] = useState('Lavador');
@@ -17,31 +23,52 @@ const TeamMembers = () => {
   const [commission, setCommission] = useState('0');
   const [active, setActive] = useState(true);
   const [erro, setErro] = useState('');
+  const [erroConvite, setErroConvite] = useState('');
+  const [sucessoConvite, setSucessoConvite] = useState('');
 
   const { data: membros = [], isLoading } = useQuery({
-    queryKey: ['team'],
-    queryFn: () => api.get<TeamMember[]>('/api/team'),
+    queryKey: ['team', selectedCompanyId],
+    queryFn: () => listTeamMembers(scope),
   });
 
   const salvar = useMutation({
-    mutationFn: (payload: Record<string, unknown>) =>
-      editandoId ? api.put(`/api/team/${editandoId}`, payload) : api.post('/api/team', payload),
+    mutationFn: (payload: TeamMemberDraft) => saveTeamMember(editandoId, payload, scope),
     onSuccess: () => {
       setErro('');
       setModalAberto(false);
-      queryClient.invalidateQueries({ queryKey: ['team'] });
+      queryClient.invalidateQueries({ queryKey: ['team', selectedCompanyId] });
     },
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível salvar.'),
   });
 
   const alternarAtivo = useMutation({
-    mutationFn: (m: TeamMember) => api.put(`/api/team/${m.id}`, { active: !m.active }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team'] }),
+    mutationFn: (m: TeamMemberRow) => saveTeamMember(m.id, {
+      name: m.name,
+      role: m.role,
+      phone: m.phone,
+      commission_percent: m.commission_percent,
+      active: !m.active,
+    }, scope),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team', selectedCompanyId] }),
   });
 
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/team/${id}`),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team'] }),
+    mutationFn: (id: string) => deleteTeamMember(id, scope),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team', selectedCompanyId] }),
+  });
+
+  const convidar = useMutation({
+    mutationFn: () => inviteStaff(inviteEmail, inviteName),
+    onSuccess: () => {
+      setInviteName('');
+      setInviteEmail('');
+      setErroConvite('');
+      setSucessoConvite('Convite enviado por e-mail. O acesso é separado do cadastro de responsável.');
+    },
+    onError: (e) => {
+      setErroConvite(e instanceof Error ? e.message : 'Não foi possível enviar o convite.');
+      setSucessoConvite('');
+    },
   });
 
   const abrirNovo = () => {
@@ -55,7 +82,7 @@ const TeamMembers = () => {
     setModalAberto(true);
   };
 
-  const abrirEditar = (m: TeamMember) => {
+  const abrirEditar = (m: TeamMemberRow) => {
     setEditandoId(m.id);
     setName(m.name);
     setRole(m.role);
@@ -77,6 +104,13 @@ const TeamMembers = () => {
     });
   };
 
+  const enviarConvite = (e: React.FormEvent) => {
+    e.preventDefault();
+    setErroConvite('');
+    setSucessoConvite('');
+    convidar.mutate();
+  };
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -95,9 +129,60 @@ const TeamMembers = () => {
         >
           <Plus size={18} /> Novo Responsável
         </button>
+        {user?.role === 'company_admin' && (
+          <button
+            type="button"
+            onClick={() => setConviteAberto((open) => !open)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-emerald-500 text-emerald-800 font-bold text-sm"
+          >
+            <MailPlus size={18} /> Convidar acesso
+          </button>
+        )}
       </div>
 
       {erro && <div className="alert-error">{erro}</div>}
+      {sucessoConvite && <div className="alert-success">{sucessoConvite}</div>}
+      {conviteAberto && user?.role === 'company_admin' && (
+        <form onSubmit={enviarConvite} className="bg-white shadow-lg rounded-lg p-5 space-y-4">
+          <div>
+            <h2 className="text-base font-bold text-slate-900 m-0">Convidar para acessar o sistema</h2>
+            <p className="text-sm text-slate-500 mt-1 mb-0">
+              O convite cria um acesso de equipe; o cadastro como responsável por OS continua separado.
+            </p>
+          </div>
+          {erroConvite && <div className="alert-error">{erroConvite}</div>}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <label className="text-xs font-semibold text-slate-600">
+              Nome
+              <input
+                value={inviteName}
+                onChange={(event) => setInviteName(event.target.value)}
+                required
+                maxLength={120}
+                className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+              />
+            </label>
+            <label className="text-xs font-semibold text-slate-600">
+              E-mail
+              <input
+                type="email"
+                value={inviteEmail}
+                onChange={(event) => setInviteEmail(event.target.value)}
+                required
+                className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
+              />
+            </label>
+          </div>
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setConviteAberto(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="btn-primary" disabled={convidar.isPending}>
+              {convidar.isPending ? 'Enviando…' : 'Enviar convite'}
+            </button>
+          </div>
+        </form>
+      )}
 
       <div className="bg-white border-0 shadow-lg rounded-lg p-5">
         {isLoading ? (

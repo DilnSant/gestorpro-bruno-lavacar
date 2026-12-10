@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck, Printer } from 'lucide-react';
-import { api, formatarData, formatarMoeda } from '../lib/api';
+import { formatarData, formatarMoeda } from '../lib/api';
+import { getMonthlyClosing } from '../lib/services/reports';
+import { useCompany } from '../context/CompanyContext';
 import PrintHeaderA4 from '../components/PrintHeaderA4';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
@@ -11,34 +13,16 @@ const MESES = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
 
-type RespostaFechamento = {
-  month: number;
-  year: number;
-  orders_count: number;
-  total_revenue: number;
-  average_ticket: number;
-  orders: {
-    id: string;
-    order_number: string;
-    client_name: string;
-    vehicle_plate: string;
-    vehicle_desc: string;
-    payment_method: string | null;
-    date: string;
-    total_amount: number;
-    responsibles: string[];
-  }[];
-};
-
 const MonthlyClosing = () => {
+  const { selectedCompanyId } = useCompany();
+  const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const agora = new Date();
   const [month, setMonth] = useState(agora.getMonth() + 1);
   const [year, setYear] = useState(agora.getFullYear());
 
   const { data, isLoading } = useQuery({
-    queryKey: ['monthly-closing', month, year],
-    queryFn: () =>
-      api.get<RespostaFechamento>(`/api/reports/monthly-closing?month=${month}&year=${year}`),
+    queryKey: ['monthly-closing', selectedCompanyId, month, year],
+    queryFn: () => getMonthlyClosing(month, year, scope),
   });
 
   const tituloPeriodo = `${MESES[month - 1]} / ${year}`;

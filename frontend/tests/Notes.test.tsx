@@ -1,12 +1,32 @@
 import type { ReactElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Notes from '../src/pages/Notes';
-import { CompanyProvider } from '../src/context/CompanyContext';
-import { guardarToken } from '../src/lib/api';
+
+const mocks = vi.hoisted(() => ({
+  useCompany: vi.fn(),
+  listNotes: vi.fn(),
+  saveNote: vi.fn(),
+  deleteNote: vi.fn(),
+  listClients: vi.fn(),
+  listVehicles: vi.fn(),
+  listServiceOrders: vi.fn(),
+}));
+
+vi.mock('../src/context/CompanyContext', () => ({ useCompany: mocks.useCompany }));
+vi.mock('../src/lib/services/notes', () => ({
+  listNotes: mocks.listNotes,
+  saveNote: mocks.saveNote,
+  deleteNote: mocks.deleteNote,
+}));
+vi.mock('../src/lib/services/clients', () => ({ listClients: mocks.listClients }));
+vi.mock('../src/lib/services/vehicles', () => ({ listVehicles: mocks.listVehicles }));
+vi.mock('../src/lib/services/serviceOrders', () => ({
+  listServiceOrders: mocks.listServiceOrders,
+}));
 
 const CLIENTES = [
   { id: 'cli-1', name: 'Maria Silva' },
@@ -17,27 +37,18 @@ const VEICULOS = [{ id: 'vei-1', plate: 'ABC1D34', brand: 'Ford', model: 'Ka' }]
 
 const ORDENS = [{ id: 'os-1', order_number: 'OS-0001', client_name: 'Maria Silva' }];
 
-function servidorFalso(aoSalvar?: (corpo: unknown) => void) {
-  return vi.fn().mockImplementation((url: string, init?: RequestInit) => {
-    const responder = (corpo: unknown, status = 200) =>
-      Promise.resolve(
-        new Response(JSON.stringify(corpo), {
-          status,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      );
-
-    if (init?.method === 'POST' && url.includes('/api/notes')) {
-      aoSalvar?.(JSON.parse(init.body as string));
-      return responder({ id: 'nota-1' }, 201);
-    }
-    if (url.includes('/api/auth/me')) return responder({ id: 'u1' });
-    if (url.includes('/api/clients')) return responder(CLIENTES);
-    if (url.includes('/api/vehicles')) return responder(VEICULOS);
-    if (url.includes('/api/service-orders')) return responder(ORDENS);
-    return responder([]);
-  });
-}
+const NOTA = {
+  id: 'nota-1',
+  company_id: 'company-1',
+  title: 'Nota',
+  content: null,
+  type: 'general' as const,
+  related_id: null,
+  file_urls: null,
+  createdAt: '2026-12-10T12:00:00.000Z',
+  updatedAt: '2026-12-10T12:00:00.000Z',
+  files: [],
+};
 
 function montar(tela: ReactElement) {
   const queryClient = new QueryClient({
@@ -45,9 +56,7 @@ function montar(tela: ReactElement) {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <CompanyProvider>
-        <MemoryRouter>{tela}</MemoryRouter>
-      </CompanyProvider>
+      <MemoryRouter>{tela}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -57,10 +66,17 @@ const abrirFormulario = async () => {
 };
 
 describe('vínculo da nota', () => {
-  it('começa desabilitado, porque nota geral não se vincula a nada', async () => {
-    guardarToken('token');
-    vi.stubGlobal('fetch', servidorFalso());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.useCompany.mockReturnValue({ selectedCompanyId: null });
+    mocks.listNotes.mockResolvedValue([]);
+    mocks.listClients.mockResolvedValue(CLIENTES);
+    mocks.listVehicles.mockResolvedValue(VEICULOS);
+    mocks.listServiceOrders.mockResolvedValue(ORDENS);
+    mocks.saveNote.mockResolvedValue(NOTA);
+  });
 
+  it('começa desabilitado, porque nota geral não se vincula a nada', async () => {
     montar(<Notes />);
     await abrirFormulario();
 
@@ -70,10 +86,6 @@ describe('vínculo da nota', () => {
   });
 
   it('oferece os clientes pelo nome, não pelo ID', async () => {
-    // Antes isto era um campo de texto pedindo um UUID de 36 caracteres.
-    guardarToken('token');
-    vi.stubGlobal('fetch', servidorFalso());
-
     montar(<Notes />);
     await abrirFormulario();
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'client');
@@ -85,9 +97,6 @@ describe('vínculo da nota', () => {
   });
 
   it('mostra a placa e o modelo do veículo', async () => {
-    guardarToken('token');
-    vi.stubGlobal('fetch', servidorFalso());
-
     montar(<Notes />);
     await abrirFormulario();
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'vehicle');
@@ -98,9 +107,6 @@ describe('vínculo da nota', () => {
   });
 
   it('mostra o número da OS com o cliente', async () => {
-    guardarToken('token');
-    vi.stubGlobal('fetch', servidorFalso());
-
     montar(<Notes />);
     await abrirFormulario();
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'service_order');
@@ -111,55 +117,52 @@ describe('vínculo da nota', () => {
   });
 
   it('limpa o vínculo ao trocar de tipo — uma OS não é um cliente', async () => {
-    guardarToken('token');
-    const salvos: unknown[] = [];
-    vi.stubGlobal('fetch', servidorFalso((corpo) => salvos.push(corpo)));
-
     montar(<Notes />);
     await abrirFormulario();
 
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'client');
     await waitFor(() => expect(screen.getByRole('option', { name: 'Maria Silva' })).toBeInTheDocument());
     await userEvent.selectOptions(screen.getByLabelText('Cliente vinculado'), 'cli-1');
-
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'vehicle');
-
     await userEvent.type(screen.getByLabelText('Título *'), 'Laudo');
     await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
-    await waitFor(() => expect(salvos).toHaveLength(1));
-    expect(salvos[0]).toMatchObject({ type: 'vehicle', related_id: null });
+    await waitFor(() => expect(mocks.saveNote).toHaveBeenCalled());
+    expect(mocks.saveNote).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ type: 'vehicle', related_id: null }),
+      undefined,
+    );
   });
 
   it('envia related_id nulo quando o tipo é geral', async () => {
-    guardarToken('token');
-    const salvos: unknown[] = [];
-    vi.stubGlobal('fetch', servidorFalso((corpo) => salvos.push(corpo)));
-
     montar(<Notes />);
     await abrirFormulario();
     await userEvent.type(screen.getByLabelText('Título *'), 'Recado');
     await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
-    await waitFor(() => expect(salvos).toHaveLength(1));
-    expect(salvos[0]).toMatchObject({ type: 'general', related_id: null });
+    await waitFor(() => expect(mocks.saveNote).toHaveBeenCalled());
+    expect(mocks.saveNote).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ type: 'general', related_id: null }),
+      undefined,
+    );
   });
 
-  it('salva o vínculo escolhido', async () => {
-    guardarToken('token');
-    const salvos: unknown[] = [];
-    vi.stubGlobal('fetch', servidorFalso((corpo) => salvos.push(corpo)));
-
+  it('salva o vínculo escolhido através do serviço Supabase', async () => {
     montar(<Notes />);
     await abrirFormulario();
     await userEvent.selectOptions(screen.getByLabelText('Tipo'), 'client');
     await waitFor(() => expect(screen.getByRole('option', { name: 'João Souza' })).toBeInTheDocument());
     await userEvent.selectOptions(screen.getByLabelText('Cliente vinculado'), 'cli-2');
-
     await userEvent.type(screen.getByLabelText('Título *'), 'Combinado');
     await userEvent.click(screen.getByRole('button', { name: 'Salvar' }));
 
-    await waitFor(() => expect(salvos).toHaveLength(1));
-    expect(salvos[0]).toMatchObject({ type: 'client', related_id: 'cli-2' });
+    await waitFor(() => expect(mocks.saveNote).toHaveBeenCalled());
+    expect(mocks.saveNote).toHaveBeenCalledWith(
+      null,
+      expect.objectContaining({ type: 'client', related_id: 'cli-2' }),
+      undefined,
+    );
   });
 });

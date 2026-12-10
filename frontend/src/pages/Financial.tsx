@@ -1,30 +1,17 @@
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, DollarSign, TrendingUp, Wallet } from 'lucide-react';
-import { api, formatarData, formatarMoeda } from '../lib/api';
+import { formatarData, formatarMoeda } from '../lib/api';
+import { getFinancialReport } from '../lib/services/reports';
+import { useCompany } from '../context/CompanyContext';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 
-type ResumoFinanceiro = {
-  total_revenue_all_time: number;
-  total_revenue_month: number;
-  completed_orders_month: number;
-  average_ticket: number;
-  recent_orders: {
-    id: string;
-    order_number: string;
-    client_name: string;
-    vehicle_plate: string;
-    vehicle_desc: string;
-    payment_method: string | null;
-    date: string;
-    total_amount: number;
-  }[];
-};
-
 const Financial = () => {
+  const { selectedCompanyId } = useCompany();
+  const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const { data, isLoading } = useQuery({
-    queryKey: ['financial'],
-    queryFn: () => api.get<ResumoFinanceiro>('/api/reports/financial'),
+    queryKey: ['financial', selectedCompanyId],
+    queryFn: () => getFinancialReport(scope),
   });
 
   const cards = [

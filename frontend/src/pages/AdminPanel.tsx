@@ -2,20 +2,11 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Building2, LogIn } from 'lucide-react';
-import { api } from '../lib/api';
+import { listAdminCompanies, type AdminCompany } from '../lib/services/admin';
 import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import { SkeletonCards } from '../components/Skeleton';
-
-type EmpresaAdmin = {
-  id: string;
-  name: string;
-  email: string | null;
-  phone: string | null;
-  cnpj: string | null;
-  stats: { clients: number; vehicles: number; serviceOrders: number; quotes: number };
-};
 
 const AdminPanel = () => {
   const navigate = useNavigate();
@@ -24,7 +15,7 @@ const AdminPanel = () => {
 
   const { data: empresas = [], isLoading } = useQuery({
     queryKey: ['admin-companies'],
-    queryFn: () => api.get<EmpresaAdmin[]>('/api/company/admin/all'),
+    queryFn: listAdminCompanies,
   });
 
   const filtradas = useMemo(() => {
@@ -33,7 +24,7 @@ const AdminPanel = () => {
     return empresas.filter((e) => e.name.toLowerCase().includes(termo));
   }, [empresas, busca]);
 
-  const acessarComo = (empresa: EmpresaAdmin) => {
+  const acessarComo = (empresa: AdminCompany) => {
     selectCompanyForPlatformAdmin(empresa.id);
     navigate('/dashboard');
   };
