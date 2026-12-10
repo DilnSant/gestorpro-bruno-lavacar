@@ -1,46 +1,38 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, Car } from 'lucide-react';
-import { api } from '../lib/api';
+import { listVehicles, saveVehicle, deleteVehicle, type Vehicle, type VehicleInput } from '../lib/services/vehicles';
+import { listClients } from '../lib/services/clients';
+import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import { SkeletonCards } from '../components/Skeleton';
 
-type Veiculo = {
-  id: string;
-  client_id: string;
-  plate: string;
-  brand: string | null;
-  model: string | null;
-  year: number | null;
-  color: string | null;
-  km: number | null;
-  chassis: string | null;
-  client?: { id: string; name: string } | null;
-};
-
-type Cliente = { id: string; name: string };
+type Veiculo = Vehicle;
 
 const Vehicles = () => {
   const queryClient = useQueryClient();
+  const { user, selectedCompanyId } = useCompany();
+  const podeGerenciar = user?.role !== 'staff';
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState(false);
   const [editando, setEditando] = useState<Veiculo | null>(null);
   const [erro, setErro] = useState('');
 
   const { data: veiculos = [], isLoading } = useQuery({
-    queryKey: ['vehicles'],
-    queryFn: () => api.get<Veiculo[]>('/api/vehicles'),
+    queryKey: ['vehicles', targetCompanyId],
+    queryFn: () => listVehicles({ targetCompanyId }),
   });
 
   const { data: clientes = [] } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => api.get<Cliente[]>('/api/clients'),
+    queryKey: ['clients', targetCompanyId],
+    queryFn: async () => (await listClients({ targetCompanyId })).map(({ id, name }) => ({ id, name })),
   });
 
   const salvar = useMutation({
-    mutationFn: (dados: Record<string, unknown>) =>
-      editando ? api.put(`/api/vehicles/${editando.id}`, dados) : api.post('/api/vehicles', dados),
+    mutationFn: (dados: VehicleInput) =>
+      saveVehicle(editando?.id ?? null, dados, targetCompanyId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
       fechar();
@@ -49,7 +41,7 @@ const Vehicles = () => {
   });
 
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/vehicles/${id}`),
+    mutationFn: deleteVehicle,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['vehicles'] }),
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível excluir.'),
   });
@@ -79,10 +71,16 @@ const Vehicles = () => {
   const enviar = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
-    const dados = Object.fromEntries(form) as Record<string, unknown>;
-    // Campos numéricos vazios viram null; string vazia faria o servidor recusar.
-    dados.year = form.get('year') ? Number(form.get('year')) : null;
-    dados.km = form.get('km') ? Number(form.get('km')) : null;
+    const dados: VehicleInput = {
+      client_id: String(form.get('client_id') ?? ''),
+      plate: String(form.get('plate') ?? ''),
+      brand: String(form.get('brand') ?? '').trim() || null,
+      model: String(form.get('model') ?? '').trim() || null,
+      year: form.get('year') ? Number(form.get('year')) : null,
+      color: String(form.get('color') ?? '').trim() || null,
+      km: form.get('km') ? Number(form.get('km')) : null,
+      chassis: String(form.get('chassis') ?? '').trim() || null,
+    };
     salvar.mutate(dados);
   };
 
@@ -100,7 +98,7 @@ const Vehicles = () => {
       <PageHeader
         title="Veículos"
         subtitle={`${veiculos.length} ${veiculos.length === 1 ? 'veículo cadastrado' : 'veículos cadastrados'}`}
-        actions={
+        actions={podeGerenciar ? (
           <button
             className="btn-primary"
             style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}
@@ -110,7 +108,7 @@ const Vehicles = () => {
           >
             <Plus size={18} /> Novo veículo
           </button>
-        }
+        ) : undefined}
       />
 
       {erro && !aberto && <div className="alert-error">{erro}</div>}
@@ -140,7 +138,7 @@ const Vehicles = () => {
                 : 'Nenhum veículo corresponde à busca. Tente outro termo.'
           }
           action={
-            veiculos.length === 0 && !semClientes ? (
+            veiculos.length === 0 && !semClientes && podeGerenciar ? (
               <button className="btn-primary" onClick={() => abrir(null)}>Novo veículo</button>
             ) : undefined
           }
@@ -158,12 +156,12 @@ const Vehicles = () => {
                   </p>
                 </div>
                 <div className="card-actions">
-                  <button className="icon-btn" onClick={() => abrir(veiculo)} aria-label={`Editar veículo ${veiculo.plate}`}>
+                  {podeGerenciar && <button className="icon-btn" onClick={() => abrir(veiculo)} aria-label={`Editar veículo ${veiculo.plate}`}>
                     <Pencil size={16} />
-                  </button>
-                  <button className="icon-btn danger" onClick={() => confirmarExclusao(veiculo)} aria-label={`Excluir veículo ${veiculo.plate}`}>
+                  </button>}
+                  {podeGerenciar && <button className="icon-btn danger" onClick={() => confirmarExclusao(veiculo)} aria-label={`Excluir veículo ${veiculo.plate}`}>
                     <Trash2 size={16} />
-                  </button>
+                  </button>}
                 </div>
               </div>
 

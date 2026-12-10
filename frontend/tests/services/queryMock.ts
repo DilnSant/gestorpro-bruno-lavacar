@@ -1,0 +1,23 @@
+import { vi } from 'vitest';
+
+type QueryResult = {
+  data: unknown;
+  error: { code?: string; message: string } | null;
+};
+
+export function createQuery(result: QueryResult) {
+  const query = {
+    select: vi.fn(() => query),
+    eq: vi.fn(() => query),
+    in: vi.fn(() => query),
+    order: vi.fn(() => query),
+    insert: vi.fn(() => query),
+    update: vi.fn(() => query),
+    delete: vi.fn(() => query),
+    single: vi.fn(async () => result),
+    maybeSingle: vi.fn(async () => result),
+    then: (resolve: (value: QueryResult) => unknown, reject?: (reason: unknown) => unknown) =>
+      Promise.resolve(result).then(resolve, reject),
+  };
+  return query;
+}

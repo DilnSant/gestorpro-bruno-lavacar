@@ -33,6 +33,9 @@ test('creates every business table with trusted profile records', () => {
 });
 
 test('defines tenant authorization, transactional RPCs, and protected storage', () => {
+  assert.match(schema, /Existing business schema detected/);
+  assert.match(schema, /FUNCTION public\.create_client_with_vehicle\(p_input jsonb\)/);
+
   for (const helper of ['current_app_role', 'current_company_id', 'is_platform_admin']) {
     assert.match(schema, new RegExp(`FUNCTION private\\.${helper}\\(`));
   }

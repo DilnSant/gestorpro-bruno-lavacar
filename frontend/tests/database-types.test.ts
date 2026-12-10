@@ -21,6 +21,9 @@ it('types every public Supabase table and application RPC', () => {
   expectTypeOf<Database['public']['Functions']['create_service_order']['Args']>().toEqualTypeOf<{
     p_input: Record<string, unknown>;
   }>();
+  expectTypeOf<
+    Database['public']['Functions']['create_client_with_vehicle']['Args']['p_input']
+  >().toEqualTypeOf<Record<string, unknown>>();
   expectTypeOf<Database['public']['Tables']['profiles']['Row']['role']>().toEqualTypeOf<
     'platform_admin' | 'company_admin' | 'staff'
   >();

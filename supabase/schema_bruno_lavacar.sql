@@ -9,6 +9,51 @@ BEGIN;
 CREATE SCHEMA IF NOT EXISTS private;
 REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
 
+CREATE TABLE IF NOT EXISTS private.bruno_lavacar_schema_state (
+  singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+  version text NOT NULL,
+  applied_at timestamptz NOT NULL DEFAULT now()
+);
+REVOKE ALL ON TABLE private.bruno_lavacar_schema_state
+  FROM PUBLIC, anon, authenticated;
+
+DO $preflight$
+DECLARE
+  v_existing_tables text[];
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+    FROM private.bruno_lavacar_schema_state
+    WHERE singleton AND version = 'v1'
+  ) THEN
+    SELECT array_agg(t.table_name ORDER BY t.table_name)
+    INTO v_existing_tables
+    FROM (
+      VALUES
+        ('profiles'),
+        ('Company'),
+        ('Client'),
+        ('Vehicle'),
+        ('CatalogItem'),
+        ('TeamMember'),
+        ('Note'),
+        ('Quote'),
+        ('QuoteItem'),
+        ('ServiceOrder'),
+        ('ServiceOrderItem'),
+        ('ServiceOrderResponsible')
+    ) AS t(table_name)
+    WHERE to_regclass(format('public.%I', t.table_name)) IS NOT NULL;
+
+    IF v_existing_tables IS NOT NULL THEN
+      RAISE EXCEPTION
+        'Existing business schema detected (%). Use a reviewed upgrade migration instead of this fresh-project bootstrap.',
+        array_to_string(v_existing_tables, ', ');
+    END IF;
+  END IF;
+END;
+$preflight$;
+
 CREATE TABLE IF NOT EXISTS public."Company" (
   id text PRIMARY KEY DEFAULT (gen_random_uuid()::text),
   name text NOT NULL,
@@ -943,6 +988,101 @@ BEGIN
 END;
 $function$;
 
+CREATE OR REPLACE FUNCTION private.create_client_with_vehicle(p_input jsonb)
+RETURNS public."Client"
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_role text;
+  v_company_id text;
+  v_name text;
+  v_client_id text := gen_random_uuid()::text;
+  v_vehicle jsonb;
+  v_plate text;
+  v_client public."Client"%ROWTYPE;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL
+     OR p_input IS NULL
+     OR jsonb_typeof(p_input) <> 'object' THEN
+    RAISE EXCEPTION 'Autenticação e dados válidos são obrigatórios.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_role := private.current_app_role();
+  IF v_role NOT IN ('platform_admin', 'company_admin') THEN
+    RAISE EXCEPTION 'Apenas administradores podem cadastrar clientes.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF jsonb_typeof(p_input->'name') <> 'string' THEN
+    RAISE EXCEPTION 'O nome do cliente é obrigatório.'
+      USING ERRCODE = '22023';
+  END IF;
+  v_name := btrim(p_input->>'name');
+  IF v_name = '' THEN
+    RAISE EXCEPTION 'O nome do cliente é obrigatório.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_company_id := private.resolve_company(p_input->>'company_id');
+  INSERT INTO public."Client" (
+    id, company_id, name, cpf_cnpj, phone, email, address, notes
+  )
+  VALUES (
+    v_client_id,
+    v_company_id,
+    v_name,
+    NULLIF(btrim(p_input->>'cpf_cnpj'), ''),
+    NULLIF(btrim(p_input->>'phone'), ''),
+    NULLIF(btrim(p_input->>'email'), ''),
+    NULLIF(btrim(p_input->>'address'), ''),
+    NULLIF(btrim(p_input->>'notes'), '')
+  )
+  RETURNING * INTO v_client;
+
+  v_vehicle := p_input->'vehicle';
+  IF v_vehicle IS NOT NULL AND v_vehicle <> 'null'::jsonb THEN
+    IF jsonb_typeof(v_vehicle) <> 'object' THEN
+      RAISE EXCEPTION 'Os dados do veículo são inválidos.'
+        USING ERRCODE = '22023';
+    END IF;
+    v_plate := regexp_replace(
+      upper(btrim(COALESCE(v_vehicle->>'plate', ''))),
+      '[^A-Z0-9]',
+      '',
+      'g'
+    );
+    IF v_plate <> '' THEN
+      INSERT INTO public."Vehicle" (
+        company_id, client_id, plate, brand, model, color, porte
+      )
+      VALUES (
+        v_company_id,
+        v_client_id,
+        v_plate,
+        NULLIF(btrim(v_vehicle->>'brand'), ''),
+        NULLIF(btrim(v_vehicle->>'model'), ''),
+        NULLIF(btrim(v_vehicle->>'color'), ''),
+        NULLIF(btrim(v_vehicle->>'porte'), '')
+      );
+    END IF;
+  END IF;
+
+  RETURN v_client;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_client_with_vehicle(p_input jsonb)
+RETURNS public."Client"
+LANGUAGE sql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT private.create_client_with_vehicle(p_input);
+$function$;
+
 CREATE OR REPLACE FUNCTION private.create_service_order(p_input jsonb)
 RETURNS public."ServiceOrder"
 LANGUAGE plpgsql
@@ -1535,6 +1675,7 @@ REVOKE ALL ON FUNCTION private.guard_service_order_delete() FROM PUBLIC, anon, a
 REVOKE ALL ON FUNCTION private.guard_document_totals() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.validate_document_discount() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.resolve_company(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.create_client_with_vehicle(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.create_service_order(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.can_access_storage_object(text, boolean) FROM PUBLIC, anon;
 
@@ -2022,6 +2163,8 @@ REVOKE ALL ON FUNCTION public.recalculate_service_order_totals(text) FROM PUBLIC
 REVOKE ALL ON FUNCTION public.recalculate_quote_totals(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.convert_quote_to_service_order(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_service_order(jsonb) TO authenticated;
+REVOKE ALL ON FUNCTION public.create_client_with_vehicle(jsonb) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.create_client_with_vehicle(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.create_quote(jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.recalculate_service_order_totals(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.recalculate_quote_totals(text) TO authenticated;
@@ -2126,6 +2269,12 @@ BEGIN
   END IF;
 END;
 $verify$;
+
+INSERT INTO private.bruno_lavacar_schema_state (singleton, version)
+VALUES (true, 'v1')
+ON CONFLICT (singleton) DO UPDATE
+SET version = EXCLUDED.version,
+    applied_at = now();
 
 COMMIT;
 

@@ -12,35 +12,22 @@ import {
   Search,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { api, whatsappUrl } from '../lib/api';
+import { whatsappUrl } from '../lib/api';
+import { deleteClient, importClients, listClients, saveClient, type Client, type ClientInput } from '../lib/services/clients';
+import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import { SkeletonCards } from '../components/Skeleton';
 
-type VeiculoResumo = {
-  id: string;
-  plate: string;
-  brand: string | null;
-  model: string | null;
-  color: string | null;
-  porte: string | null;
-};
-
-type Cliente = {
-  id: string;
-  name: string;
-  cpf_cnpj: string | null;
-  phone: string | null;
-  email: string | null;
-  address: string | null;
-  notes: string | null;
-  vehicles?: VeiculoResumo[];
-};
+type Cliente = Client;
 
 const PORTES = ['Hatch / Pequeno', 'Sedan / Médio', 'SUV / Caminhonete', 'Utilitário / Van'];
 
 const Clients = () => {
   const queryClient = useQueryClient();
+  const { user, selectedCompanyId } = useCompany();
+  const podeGerenciar = user?.role !== 'staff';
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const [busca, setBusca] = useState('');
   const [aberto, setAberto] = useState(false);
   const [editando, setEditando] = useState<Cliente | null>(null);
@@ -49,13 +36,13 @@ const Clients = () => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const { data: clientes = [], isLoading } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => api.get<Cliente[]>('/api/clients'),
+    queryKey: ['clients', targetCompanyId],
+    queryFn: () => listClients({ targetCompanyId }),
   });
 
   const salvar = useMutation({
-    mutationFn: (dados: Record<string, unknown>) =>
-      editando ? api.put(`/api/clients/${editando.id}`, dados) : api.post('/api/clients', dados),
+    mutationFn: (dados: ClientInput) =>
+      saveClient(editando?.id ?? null, dados, targetCompanyId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
@@ -66,7 +53,7 @@ const Clients = () => {
   });
 
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/clients/${id}`),
+    mutationFn: deleteClient,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clients'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -75,8 +62,7 @@ const Clients = () => {
   });
 
   const importar = useMutation({
-    mutationFn: (rows: Record<string, unknown>[]) =>
-      api.post<{ imported: number; skipped: number }>('/api/clients/import', { rows }),
+    mutationFn: (rows: ClientInput[]) => importClients(rows, targetCompanyId),
     onSuccess: (res) => {
       setAvisoImport(
         `Importação concluída: ${res.imported} cliente(s) importado(s), ${res.skipped} ignorado(s).`,
@@ -119,17 +105,17 @@ const Clients = () => {
     e.preventDefault();
     const form = new FormData(e.currentTarget);
     const bruto = Object.fromEntries(form);
-    const payload: Record<string, unknown> = {
-      name: bruto.name,
-      phone: bruto.phone || null,
-      notes: bruto.notes || null,
+    const payload: ClientInput = {
+      name: String(bruto.name ?? ''),
+      phone: String(bruto.phone ?? '').trim() || null,
+      notes: String(bruto.notes ?? '').trim() || null,
     };
-    if (!editando && bruto.vehicle_plate) {
+    if (!editando && String(bruto.vehicle_plate ?? '').trim()) {
       payload.vehicle = {
-        model: bruto.vehicle_model || null,
-        plate: bruto.vehicle_plate,
-        color: bruto.vehicle_color || null,
-        porte: bruto.vehicle_porte || null,
+        model: String(bruto.vehicle_model ?? '').trim() || null,
+        plate: String(bruto.vehicle_plate),
+        color: String(bruto.vehicle_color ?? '').trim() || null,
+        porte: String(bruto.vehicle_porte ?? '').trim() || null,
       };
     }
     salvar.mutate(payload);
@@ -158,15 +144,26 @@ const Clients = () => {
       const folha = primeiraAba ? wb.Sheets[primeiraAba] : undefined;
       if (!folha) return;
       const linhas = XLSX.utils.sheet_to_json<Record<string, unknown>>(folha);
-      const normalizadas = linhas.map((row) => ({
-        name: row['Nome*'] ?? row['Nome'] ?? row['nome'] ?? row['name'] ?? '',
-        phone: String(row['Telefone'] ?? row['telefone'] ?? row['phone'] ?? ''),
-        vehicle: String(row['Veículo'] ?? row['Veiculo'] ?? row['veiculo'] ?? row['vehicle'] ?? ''),
-        plate: String(row['Placa'] ?? row['placa'] ?? row['plate'] ?? ''),
-        color: String(row['Cor'] ?? row['cor'] ?? row['color'] ?? ''),
-        porte: String(row['Porte'] ?? row['porte'] ?? ''),
-        notes: String(row['Observações'] ?? row['Observacoes'] ?? row['notes'] ?? ''),
-      }));
+      const normalizadas: ClientInput[] = linhas.map((row) => {
+        const plate = String(row['Placa'] ?? row['placa'] ?? row['plate'] ?? '').trim();
+        return {
+          name: String(row['Nome*'] ?? row['Nome'] ?? row['nome'] ?? row['name'] ?? ''),
+          phone: String(row['Telefone'] ?? row['telefone'] ?? row['phone'] ?? ''),
+          notes: String(row['Observações'] ?? row['Observacoes'] ?? row['notes'] ?? ''),
+          ...(plate
+            ? {
+                vehicle: {
+                  plate,
+                  model: String(
+                    row['Veículo'] ?? row['Veiculo'] ?? row['veiculo'] ?? row['vehicle'] ?? '',
+                  ),
+                  color: String(row['Cor'] ?? row['cor'] ?? row['color'] ?? ''),
+                  porte: String(row['Porte'] ?? row['porte'] ?? ''),
+                },
+              }
+            : {}),
+        };
+      });
       importar.mutate(normalizadas);
     } catch {
       setErro('Não foi possível ler o arquivo. Use .xlsx, .xls ou .csv.');
@@ -180,7 +177,7 @@ const Clients = () => {
       <PageHeader
         title="Clientes & Veículos"
         subtitle="Cadastro de clientes, frota atendida e importação rápida via planilha."
-        actions={
+        actions={podeGerenciar ? (
           <div className="flex flex-wrap gap-2">
             <input
               ref={fileInputRef}
@@ -206,7 +203,7 @@ const Clients = () => {
               <Plus size={16} /> Novo Cliente
             </button>
           </div>
-        }
+        ) : undefined}
       />
 
       {avisoImport && <div className="alert-success">{avisoImport}</div>}
@@ -235,7 +232,7 @@ const Clients = () => {
               : 'Cadastre o primeiro cliente ou importe sua planilha Excel/CSV.'
           }
           action={
-            !busca && (
+            !busca && podeGerenciar && (
               <button
                 type="button"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 text-neutral-950 font-bold text-sm"
@@ -271,22 +268,22 @@ const Clients = () => {
                         <MessageCircle size={16} />
                       </a>
                     )}
-                    <button
+                    {podeGerenciar && <button
                       type="button"
                       className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
                       onClick={() => abrir(cliente)}
                       aria-label={`Editar ${cliente.name}`}
                     >
                       <Pencil size={16} />
-                    </button>
-                    <button
+                    </button>}
+                    {podeGerenciar && <button
                       type="button"
                       className="p-1.5 rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"
                       onClick={() => confirmarExclusao(cliente)}
                       aria-label={`Excluir ${cliente.name}`}
                     >
                       <Trash2 size={16} />
-                    </button>
+                    </button>}
                   </div>
                 </div>
 

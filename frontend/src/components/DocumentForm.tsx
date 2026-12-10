@@ -1,19 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { api, formatarMoeda, lerItens, type CatalogItem, type Item, type TeamMember } from '../lib/api';
+import { api, formatarMoeda, lerItens, type Item, type TeamMember } from '../lib/api';
+import { listClients } from '../lib/services/clients';
+import { listVehicles } from '../lib/services/vehicles';
+import { listCatalogItems } from '../lib/services/catalog';
+import { useCompany } from '../context/CompanyContext';
 import ItemsEditor from './ItemsEditor';
-
-type Cliente = { id: string; name: string; phone?: string | null };
-type Veiculo = {
-  id: string;
-  client_id: string;
-  plate: string;
-  brand?: string | null;
-  model?: string | null;
-  color?: string | null;
-  porte?: string | null;
-};
 
 export type DocumentoBase = {
   id?: string;
@@ -63,6 +56,8 @@ const DocumentForm = ({
   voltarPara,
 }: Props) => {
   const navigate = useNavigate();
+  const { user, selectedCompanyId } = useCompany();
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
 
   const [clientId, setClientId] = useState(documento?.client_id ?? '');
   const [vehicleId, setVehicleId] = useState(documento?.vehicle_id ?? '');
@@ -86,18 +81,28 @@ const DocumentForm = ({
   const [salvando, setSalvando] = useState(false);
 
   const { data: clientes = [] } = useQuery({
-    queryKey: ['clients'],
-    queryFn: () => api.get<Cliente[]>('/api/clients'),
+    queryKey: ['clients', targetCompanyId],
+    queryFn: async () => (await listClients({ targetCompanyId }))
+      .map(({ id, name, phone }) => ({ id, name, phone })),
   });
 
   const { data: veiculos = [] } = useQuery({
-    queryKey: ['vehicles'],
-    queryFn: () => api.get<Veiculo[]>('/api/vehicles'),
+    queryKey: ['vehicles', targetCompanyId],
+    queryFn: async () => (await listVehicles({ targetCompanyId }))
+      .map(({ id, client_id, plate, brand, model, color, porte }) => ({
+        id,
+        client_id,
+        plate,
+        brand,
+        model,
+        color,
+        porte,
+      })),
   });
 
   const { data: catalogo = [] } = useQuery({
-    queryKey: ['catalog'],
-    queryFn: () => api.get<CatalogItem[]>('/api/catalog'),
+    queryKey: ['catalog', targetCompanyId, 'active'],
+    queryFn: () => listCatalogItems(true, { targetCompanyId }),
   });
 
   const { data: equipe = [] } = useQuery({

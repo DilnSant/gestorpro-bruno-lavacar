@@ -552,6 +552,10 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      create_client_with_vehicle: {
+        Args: { p_input: Json };
+        Returns: Database['public']['Tables']['Client']['Row'];
+      };
       create_service_order: {
         Args: { p_input: Json };
         Returns: Database['public']['Tables']['ServiceOrder']['Row'];

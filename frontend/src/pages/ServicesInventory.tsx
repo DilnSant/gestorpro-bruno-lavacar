@@ -1,7 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Edit, Package, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { api, formatarMoeda, type CatalogItem } from '../lib/api';
+import { formatarMoeda } from '../lib/api';
+import {
+  deleteCatalogItem,
+  listCatalogItems,
+  saveCatalogItem,
+  type CatalogItem,
+  type CatalogItemInput,
+} from '../lib/services/catalog';
+import { useCompany } from '../context/CompanyContext';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 
@@ -27,6 +35,9 @@ const VAZIO: FormCatalogo = {
 
 const ServicesInventory = () => {
   const queryClient = useQueryClient();
+  const { user, selectedCompanyId } = useCompany();
+  const podeGerenciar = user?.role !== 'staff';
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const [aba, setAba] = useState<'todos' | 'servico' | 'produto'>('todos');
   const [modalAberto, setModalAberto] = useState(false);
   const [editandoId, setEditandoId] = useState<string | null>(null);
@@ -34,13 +45,13 @@ const ServicesInventory = () => {
   const [erro, setErro] = useState('');
 
   const { data: itens = [], isLoading } = useQuery({
-    queryKey: ['catalog'],
-    queryFn: () => api.get<CatalogItem[]>('/api/catalog'),
+    queryKey: ['catalog', targetCompanyId],
+    queryFn: () => listCatalogItems(false, { targetCompanyId }),
   });
 
   const salvar = useMutation({
-    mutationFn: (payload: Record<string, unknown>) =>
-      editandoId ? api.put(`/api/catalog/${editandoId}`, payload) : api.post('/api/catalog', payload),
+    mutationFn: (payload: CatalogItemInput) =>
+      saveCatalogItem(editandoId, payload, targetCompanyId),
     onSuccess: () => {
       setErro('');
       setModalAberto(false);
@@ -52,7 +63,7 @@ const ServicesInventory = () => {
   });
 
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/catalog/${id}`),
+    mutationFn: deleteCatalogItem,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['catalog'] }),
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível excluir.'),
   });
@@ -116,7 +127,7 @@ const ServicesInventory = () => {
             Serviços oficiais da Bruno Lava Car e controle de produtos e insumos.
           </p>
         </div>
-        <div className="flex gap-2">
+        {podeGerenciar && <div className="flex gap-2">
           <button
             type="button"
             onClick={() => abrirNovo('produto')}
@@ -131,7 +142,7 @@ const ServicesInventory = () => {
           >
             <Plus size={16} /> Novo Serviço
           </button>
-        </div>
+        </div>}
       </div>
 
       {erro && <div className="alert-error">{erro}</div>}
@@ -219,18 +230,18 @@ const ServicesInventory = () => {
                   <th className="py-2.5 px-3">Valor Unit.</th>
                   <th className="py-2.5 px-3">Estoque</th>
                   <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-3 text-right">Ações</th>
+                  {podeGerenciar && <th className="py-2.5 px-3 text-right">Ações</th>}
                 </tr>
               </thead>
               <tbody>
                 {filtrados.map((item) => (
                   <tr key={item.id} className="border-b border-slate-100 hover:bg-slate-50">
-                    <td className="py-3 px-3">
+                    {podeGerenciar && <td className="py-3 px-3">
                       <div className="font-semibold text-slate-900">{item.name}</div>
                       {item.description && (
                         <div className="text-xs text-slate-500 max-w-md">{item.description}</div>
                       )}
-                    </td>
+                    </td>}
                     <td className="py-3 px-3">
                       <span
                         className={`px-2 py-0.5 rounded-full text-xs font-semibold ${
@@ -302,7 +313,7 @@ const ServicesInventory = () => {
         )}
       </div>
 
-      {modalAberto && (
+      {podeGerenciar && modalAberto && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
           <div className="bg-white rounded-xl shadow-2xl w-full max-w-lg p-6">
             <div className="flex items-center justify-between mb-4">
