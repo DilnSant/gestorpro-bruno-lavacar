@@ -19,10 +19,8 @@ type EmpresaAdmin = {
 
 const AdminPanel = () => {
   const navigate = useNavigate();
-  const { acessarComoEmpresa } = useCompany();
+  const { selectCompanyForPlatformAdmin } = useCompany();
   const [busca, setBusca] = useState('');
-  const [erro, setErro] = useState('');
-  const [entrando, setEntrando] = useState<string | null>(null);
 
   const { data: empresas = [], isLoading } = useQuery({
     queryKey: ['admin-companies'],
@@ -35,19 +33,9 @@ const AdminPanel = () => {
     return empresas.filter((e) => e.name.toLowerCase().includes(termo));
   }, [empresas, busca]);
 
-  // Impersonação: o servidor reemite o token com o company_id da oficina-alvo, e
-  // a partir daí todas as telas enxergam os dados dela.
-  const acessarComo = async (empresa: EmpresaAdmin) => {
-    setErro('');
-    setEntrando(empresa.id);
-    try {
-      await acessarComoEmpresa(empresa.id, empresa.name);
-      navigate('/dashboard');
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível acessar a empresa.');
-    } finally {
-      setEntrando(null);
-    }
+  const acessarComo = (empresa: EmpresaAdmin) => {
+    selectCompanyForPlatformAdmin(empresa.id);
+    navigate('/dashboard');
   };
 
   return (
@@ -56,8 +44,6 @@ const AdminPanel = () => {
         title="Painel administrativo"
         subtitle={`${empresas.length} ${empresas.length === 1 ? 'empresa cadastrada' : 'empresas cadastradas'} na plataforma`}
       />
-
-      {erro && <div className="alert-error">{erro}</div>}
 
       <div className="toolbar">
         <input
@@ -109,10 +95,9 @@ const AdminPanel = () => {
                 className="btn-primary"
                 style={{ width: '100%', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}
                 onClick={() => acessarComo(empresa)}
-                disabled={entrando !== null}
               >
                 <LogIn size={18} />
-                {entrando === empresa.id ? 'Entrando…' : 'Acessar como empresa'}
+                Acessar empresa
               </button>
             </article>
           ))}

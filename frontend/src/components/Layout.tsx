@@ -24,9 +24,12 @@ import {
 const MENU = [
   { path: '/dashboard', label: 'Painel', icon: LayoutDashboard },
   { path: '/ordens-servico', aliases: ['/service-orders'], label: 'Ordens de Serviço', icon: FileText },
-  { path: '/orcamentos', aliases: ['/quotes'], label: 'Orçamentos', icon: FileSignature },
   { path: '/servicos-estoque', label: 'Serviços & Estoque', icon: Sparkles },
   { path: '/clientes', aliases: ['/clients', '/vehicles'], label: 'Clientes & Veículos', icon: Users },
+];
+
+const MENU_ADMIN = [
+  { path: '/orcamentos', aliases: ['/quotes'], label: 'Orçamentos', icon: FileSignature },
   { path: '/responsaveis', label: 'Equipe / Lavadores', icon: UserCheck },
   { path: '/comissoes', label: 'Comissões', icon: Percent },
   { path: '/fechamento-mensal', label: 'Fechamento Mensal', icon: CalendarCheck },
@@ -34,22 +37,37 @@ const MENU = [
 ];
 
 const Layout = () => {
-  const { user, logout, impersonando, sairDaImpersonacao } = useCompany();
+  const {
+    user,
+    logout,
+    selectedCompanyId,
+    selectCompanyForPlatformAdmin,
+  } = useCompany();
   const location = useLocation();
   const navigate = useNavigate();
   const [menuAberto, setMenuAberto] = useState(false);
   const [colapsado, setColapsado] = useState(false);
   const [saindo, setSaindo] = useState(false);
+  const [erroLogout, setErroLogout] = useState('');
 
   useEffect(() => setMenuAberto(false), [location.pathname]);
 
   const voltarAoAdmin = async () => {
     setSaindo(true);
     try {
-      await sairDaImpersonacao();
+      selectCompanyForPlatformAdmin(null);
       navigate('/admin');
     } finally {
       setSaindo(false);
+    }
+  };
+
+  const sair = async () => {
+    setErroLogout('');
+    try {
+      await logout();
+    } catch (error) {
+      setErroLogout(error instanceof Error ? error.message : 'Não foi possível encerrar a sessão.');
     }
   };
 
@@ -57,6 +75,7 @@ const Layout = () => {
     if (location.pathname.startsWith(path)) return true;
     return aliases?.some((a) => location.pathname.startsWith(a)) ?? false;
   };
+  const menu = user?.role === 'staff' ? MENU : [...MENU, ...MENU_ADMIN];
 
   return (
     <div className="layout-container">
@@ -92,7 +111,7 @@ const Layout = () => {
         </div>
 
         <nav className="sidebar-nav">
-          {MENU.map(({ path, aliases, label, icon: Icone }) => {
+          {menu.map(({ path, aliases, label, icon: Icone }) => {
             const ativo = estaAtivo(path, aliases);
             return (
               <Link
@@ -118,7 +137,7 @@ const Layout = () => {
             {!colapsado && <span>Configurações</span>}
           </Link>
 
-          {user?.role === 'admin' && (
+          {user?.role === 'platform_admin' && (
             <Link
               to="/admin"
               title={colapsado ? 'Painel Admin' : undefined}
@@ -129,14 +148,14 @@ const Layout = () => {
             </Link>
           )}
 
-          {impersonando && (
+          {selectedCompanyId && user?.role === 'platform_admin' && (
             <button onClick={voltarAoAdmin} className="nav-item btn-logout" disabled={saindo}>
               <ArrowLeft size={20} className="shrink-0" />
               {!colapsado && <span>{saindo ? 'Voltando…' : 'Voltar ao admin'}</span>}
             </button>
           )}
 
-          <button onClick={logout} className="nav-item btn-logout text-red-400 hover:text-red-300">
+          <button onClick={() => void sair()} className="nav-item btn-logout text-red-400 hover:text-red-300">
             <LogOut size={20} className="shrink-0" />
             {!colapsado && <span>Sair</span>}
           </button>
@@ -170,11 +189,12 @@ const Layout = () => {
         </header>
 
         <div className="page-content bg-slate-50">
-          {impersonando && (
+          {erroLogout && <div className="alert-error">{erroLogout}</div>}
+          {selectedCompanyId && user?.role === 'platform_admin' && (
             <div className="impersonation-banner">
               <span>
-                Você está acessando como <strong>{impersonando}</strong>. Tudo o que fizer aqui
-                afeta os dados dessa unidade.
+                Filtro da plataforma para a empresa <strong>{selectedCompanyId}</strong>. A
+                autorização continua sendo validada pelo Supabase.
               </span>
               <button className="btn-secondary" onClick={voltarAoAdmin} disabled={saindo}>
                 {saindo ? 'Voltando…' : 'Voltar ao admin'}

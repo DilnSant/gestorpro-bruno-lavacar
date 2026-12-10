@@ -9,7 +9,7 @@ const Login = () => {
   const [erro, setErro] = useState('');
   const [processando, setProcessando] = useState(false);
 
-  const { login } = useCompany();
+  const { login, authError } = useCompany();
   const navigate = useNavigate();
 
   const enviar = async (e: React.FormEvent) => {
@@ -43,9 +43,9 @@ const Login = () => {
           </p>
         </div>
 
-        {erro && (
+        {(erro || authError) && (
           <div className="mb-4 p-3 rounded-lg bg-red-950/60 border border-red-800 text-red-200 text-sm">
-            {erro}
+            {erro || authError}
           </div>
         )}
 

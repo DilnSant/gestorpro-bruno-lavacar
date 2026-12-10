@@ -1,0 +1,29 @@
+import { expectTypeOf, it } from 'vitest';
+import type { Database } from '../src/lib/database.types';
+
+it('types every public Supabase table and application RPC', () => {
+  expectTypeOf<keyof Database['public']['Tables']>().toEqualTypeOf<
+    | 'Company'
+    | 'profiles'
+    | 'Client'
+    | 'Vehicle'
+    | 'CatalogItem'
+    | 'TeamMember'
+    | 'Upload'
+    | 'Note'
+    | 'Quote'
+    | 'QuoteItem'
+    | 'ServiceOrder'
+    | 'ServiceOrderItem'
+    | 'ServiceOrderResponsible'
+  >();
+
+  expectTypeOf<Database['public']['Functions']['create_service_order']['Args']>().toEqualTypeOf<{
+    p_input: Record<string, unknown>;
+  }>();
+  expectTypeOf<Database['public']['Tables']['profiles']['Row']['role']>().toEqualTypeOf<
+    'platform_admin' | 'company_admin' | 'staff'
+  >();
+  expectTypeOf<Database['public']['Tables']['ServiceOrder']['Row']['total_amount_cents']>()
+    .toEqualTypeOf<number>();
+});

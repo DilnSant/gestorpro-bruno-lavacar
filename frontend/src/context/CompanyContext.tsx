@@ -1,155 +1,245 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import {
-  api,
-  descartarToken,
-  guardarToken,
-  lerToken,
-  registrarExpiracaoDeSessao,
-} from '../lib/api';
+import type { User } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
+import type { Database } from '../lib/database.types';
 
-export type Empresa = {
-  id: string;
-  name: string;
-  logo_url: string | null;
-  primary_color: string;
-  slogan?: string | null;
-  phone?: string | null;
-  email?: string | null;
-  address?: string | null;
-  city_state?: string | null;
-  website?: string | null;
-  instagram?: string | null;
-  facebook?: string | null;
-};
+export type AppRole = 'platform_admin' | 'company_admin' | 'staff';
+
+export type Empresa = Pick<
+  Database['public']['Tables']['Company']['Row'],
+  | 'id'
+  | 'name'
+  | 'logo_storage_key'
+  | 'logo_url'
+  | 'primary_color'
+  | 'slogan'
+  | 'phone'
+  | 'email'
+  | 'address'
+  | 'city_state'
+  | 'website'
+  | 'instagram'
+  | 'facebook'
+>;
 
 export type Usuario = {
   id: string;
   email: string;
   name: string;
-  role: string;
+  role: AppRole;
   company_id: string | null;
-  company?: Empresa | null;
+  company: Empresa | null;
 };
 
-type RespostaAutenticacao = { token: string; user: Usuario };
-
-type ContextoEmpresa = {
+export type ContextoEmpresa = {
   user: Usuario | null;
   isLoading: boolean;
-  /** Nome da oficina quando um admin está acessando como ela. */
-  impersonando: string | null;
-  login: (email: string, senha: string) => Promise<void>;
-  cadastrar: (nome: string, email: string, senha: string) => Promise<void>;
-  logout: () => void;
-  acessarComoEmpresa: (companyId: string, nome: string) => Promise<void>;
-  sairDaImpersonacao: () => Promise<void>;
-  setupCompany: (dados: Record<string, unknown>) => Promise<void>;
+  authError: string | null;
+  selectedCompanyId: string | null;
+  login: (email: string, password: string) => Promise<void>;
+  logout: () => Promise<void>;
+  selectCompanyForPlatformAdmin: (companyId: string | null) => void;
 };
 
 const CompanyContext = createContext<ContextoEmpresa | undefined>(undefined);
 
-const CHAVE_IMPERSONACAO = 'gestorpro_impersonando';
+const EMPRESA_COLUNAS =
+  'id,name,logo_storage_key,logo_url,primary_color,slogan,phone,email,address,city_state,website,instagram,facebook';
 
-const aplicarCorPrimaria = (cor?: string | null) => {
-  if (cor) document.documentElement.style.setProperty('--primary-color', cor);
-};
+function mensagemErro(erro: unknown) {
+  if (erro instanceof Error) {
+    if (erro.message === 'Invalid login credentials') return 'E-mail ou senha inválidos.';
+    return erro.message;
+  }
+  return 'Não foi possível concluir a autenticação.';
+}
+
+async function carregarUsuario(authUser: User): Promise<Usuario | null> {
+  const { data: perfil, error: erroPerfil } = await supabase
+    .from('profiles')
+    .select('id,display_name,role,company_id')
+    .eq('id', authUser.id)
+    .maybeSingle();
+
+  if (erroPerfil) throw erroPerfil;
+  if (!perfil) return null;
+
+  let company: Empresa | null = null;
+  if (perfil.company_id) {
+    const { data, error } = await supabase
+      .from('Company')
+      .select(EMPRESA_COLUNAS)
+      .eq('id', perfil.company_id)
+      .maybeSingle();
+
+    if (error) throw error;
+    if (!data) return null;
+    company = data;
+  }
+
+  return {
+    id: authUser.id,
+    email: authUser.email ?? '',
+    name: perfil.display_name,
+    role: perfil.role,
+    company_id: perfil.company_id,
+    company,
+  };
+}
+
+function aplicarEmpresa(empresa: Empresa | null) {
+  if (typeof document === 'undefined') return;
+  if (empresa?.primary_color) {
+    document.documentElement.style.setProperty('--primary-color', empresa.primary_color);
+  } else {
+    document.documentElement.style.removeProperty('--primary-color');
+  }
+}
 
 export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<Usuario | null>(null);
-  const [impersonando, setImpersonando] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
 
-  const encerrar = useCallback(() => {
-    setUser(null);
-    setImpersonando(null);
-    descartarToken();
-    localStorage.removeItem(CHAVE_IMPERSONACAO);
-  }, []);
-
-  // O servidor derrubar o token (expirado ou inválido) precisa derrubar a tela
-  // junto — do contrário o app fica mostrando dados de uma sessão que já morreu.
-  useEffect(() => registrarExpiracaoDeSessao(encerrar), [encerrar]);
-
-  // A sessão é restaurada perguntando ao servidor quem é o dono do token, não
-  // lendo um usuário guardado no navegador: só o servidor sabe se ainda vale.
   useEffect(() => {
-    if (!lerToken()) {
-      setIsLoading(false);
-      return;
-    }
-    api
-      .get<Usuario>('/api/auth/me')
-      .then((usuario) => {
-        setUser(usuario);
-        aplicarCorPrimaria(usuario.company?.primary_color);
-        setImpersonando(localStorage.getItem(CHAVE_IMPERSONACAO));
-      })
-      .catch(() => encerrar())
-      .finally(() => setIsLoading(false));
-  }, [encerrar]);
+    let active = true;
+    let generation = 0;
+    let authEvents = 0;
 
-  const guardarSessao = useCallback(({ token, user: usuario }: RespostaAutenticacao) => {
-    guardarToken(token);
-    setUser(usuario);
-    aplicarCorPrimaria(usuario.company?.primary_color);
+    const restoreSession = async (authUser: User | null, currentGeneration: number) => {
+      if (!authUser) {
+        if (!active || currentGeneration !== generation) return;
+        setUser(null);
+        setSelectedCompanyId(null);
+        setAuthError(null);
+        aplicarEmpresa(null);
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      try {
+        const nextUser = await carregarUsuario(authUser);
+        if (!active || currentGeneration !== generation) return;
+        if (!nextUser) {
+          setUser(null);
+          setSelectedCompanyId(null);
+          setAuthError('Esta conta ainda não foi provisionada para acessar o sistema.');
+          aplicarEmpresa(null);
+          return;
+        }
+        setUser(nextUser);
+        setSelectedCompanyId(null);
+        setAuthError(null);
+        aplicarEmpresa(nextUser.company);
+      } catch (error) {
+        if (!active || currentGeneration !== generation) return;
+        setUser(null);
+        setSelectedCompanyId(null);
+        setAuthError(mensagemErro(error));
+        aplicarEmpresa(null);
+      } finally {
+        if (active && currentGeneration === generation) setIsLoading(false);
+      }
+    };
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      authEvents += 1;
+      generation += 1;
+      void restoreSession(session?.user ?? null, generation);
+    });
+
+    const initialAuthEvents = authEvents;
+    void supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!active || initialAuthEvents !== authEvents) return;
+        generation += 1;
+        if (error) {
+          setUser(null);
+          setAuthError(mensagemErro(error));
+          setIsLoading(false);
+          return;
+        }
+        void restoreSession(data.session?.user ?? null, generation);
+      })
+      .catch((error: unknown) => {
+        if (!active || initialAuthEvents !== authEvents) return;
+        setUser(null);
+        setAuthError(mensagemErro(error));
+        setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+      generation += 1;
+      subscription.unsubscribe();
+    };
   }, []);
 
-  // Estas funções propagam o erro em vez de só registrar no console: é o que
-  // permite a tela mostrar ao usuário o que deu errado.
-  const login = useCallback(
-    async (email: string, password: string) => {
-      guardarSessao(await api.post<RespostaAutenticacao>('/api/auth/login', { email, password }));
-    },
-    [guardarSessao],
-  );
+  const login = useCallback(async (email: string, password: string) => {
+    setIsLoading(true);
+    setAuthError(null);
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      if (!data.user) throw new Error('O Supabase Auth não retornou o usuário autenticado.');
 
-  const cadastrar = useCallback(
-    async (name: string, email: string, password: string) => {
-      guardarSessao(
-        await api.post<RespostaAutenticacao>('/api/auth/register', { name, email, password }),
-      );
-    },
-    [guardarSessao],
-  );
+      const nextUser = await carregarUsuario(data.user);
+      if (!nextUser) {
+        await supabase.auth.signOut();
+        throw new Error('Esta conta ainda não foi provisionada para acessar o sistema.');
+      }
+      setUser(nextUser);
+      setSelectedCompanyId(null);
+      setAuthError(null);
+      aplicarEmpresa(nextUser.company);
+    } catch (error) {
+      const message = mensagemErro(error);
+      setUser(null);
+      setSelectedCompanyId(null);
+      setAuthError(message);
+      aplicarEmpresa(null);
+      throw new Error(message);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
-  const setupCompany = useCallback(
-    async (dados: Record<string, unknown>) => {
-      // O token é reemitido com o company_id novo — sem isso as requisições
-      // seguintes continuariam sem oficina.
-      guardarSessao(await api.post<RespostaAutenticacao>('/api/auth/setup-company', dados));
-    },
-    [guardarSessao],
-  );
+  const logout = useCallback(async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      const message = mensagemErro(error);
+      setAuthError(message);
+      throw new Error(message);
+    }
+    setUser(null);
+    setSelectedCompanyId(null);
+    setAuthError(null);
+    aplicarEmpresa(null);
+  }, []);
 
-  const acessarComoEmpresa = useCallback(
-    async (company_id: string, nome: string) => {
-      guardarSessao(await api.post<RespostaAutenticacao>('/api/auth/impersonate', { company_id }));
-      localStorage.setItem(CHAVE_IMPERSONACAO, nome);
-      setImpersonando(nome);
+  const selectCompanyForPlatformAdmin = useCallback(
+    (companyId: string | null) => {
+      if (user?.role !== 'platform_admin') return;
+      setSelectedCompanyId(companyId);
     },
-    [guardarSessao],
+    [user?.role],
   );
-
-  const sairDaImpersonacao = useCallback(async () => {
-    guardarSessao(
-      await api.post<RespostaAutenticacao>('/api/auth/impersonate', { company_id: null }),
-    );
-    localStorage.removeItem(CHAVE_IMPERSONACAO);
-    setImpersonando(null);
-  }, [guardarSessao]);
 
   return (
     <CompanyContext.Provider
       value={{
         user,
         isLoading,
-        impersonando,
+        authError,
+        selectedCompanyId,
         login,
-        cadastrar,
-        logout: encerrar,
-        acessarComoEmpresa,
-        sairDaImpersonacao,
-        setupCompany,
+        logout,
+        selectCompanyForPlatformAdmin,
       }}
     >
       {children}
