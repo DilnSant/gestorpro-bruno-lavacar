@@ -334,6 +334,7 @@ export type Database = {
           parts_total_cents: number;
           discount_cents: number;
           total_amount_cents: number;
+          converted_to: string | null;
           createdAt: string;
           updatedAt: string;
         },
@@ -360,6 +361,7 @@ export type Database = {
           parts_total_cents?: number;
           discount_cents?: number;
           total_amount_cents?: number;
+          converted_to?: string | null;
           createdAt?: string;
           updatedAt?: string;
         },
@@ -375,6 +377,12 @@ export type Database = {
             'quote_vehicle_same_company_fk',
             ['vehicle_id', 'company_id'],
             'Vehicle',
+            ['id', 'company_id']
+          >,
+          Relation<
+            'quote_converted_order_same_company_fk',
+            ['converted_to', 'company_id'],
+            'ServiceOrder',
             ['id', 'company_id']
           >,
         ]
@@ -573,8 +581,16 @@ export type Database = {
         Returns: undefined;
       };
       create_quote: {
-        Args: { p_input: Json };
+        Args: { p_company_id: string | null; p_input: Json };
         Returns: Database['public']['Tables']['Quote']['Row'];
+      };
+      update_quote: {
+        Args: { p_id: string; p_input: Json };
+        Returns: Database['public']['Tables']['Quote']['Row'];
+      };
+      delete_quote: {
+        Args: { p_id: string };
+        Returns: undefined;
       };
       recalculate_service_order_totals: {
         Args: { p_service_order_id: string };

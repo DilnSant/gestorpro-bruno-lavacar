@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../lib/api';
 import DocumentForm, { type DocumentFormPayload } from '../components/DocumentForm';
-import { createServiceOrder, getServiceOrder, updateServiceOrder } from '../lib/services/serviceOrders';
+import {
+  createServiceOrder,
+  getServiceOrder,
+  updateServiceOrder,
+} from '../lib/services/serviceOrders';
+import { convertQuote } from '../lib/services/quotes';
 import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 
@@ -46,11 +50,10 @@ const ServiceOrderForm = () => {
   });
 
   useEffect(() => {
-    if (!convertendo || jaConverteu.current) return;
+    if (!convertendo || !deQuoteId || jaConverteu.current) return;
     jaConverteu.current = true;
 
-    api
-      .post<{ id: string }>(`/api/quotes/${deQuoteId}/convert`)
+    convertQuote(deQuoteId)
       .then((nova) => {
         queryClient.invalidateQueries({ queryKey: ['quotes'] });
         queryClient.invalidateQueries({ queryKey: ['service-orders'] });

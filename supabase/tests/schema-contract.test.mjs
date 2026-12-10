@@ -43,6 +43,8 @@ test('defines tenant authorization, transactional RPCs, and protected storage', 
   for (const rpc of [
     'create_service_order',
     'create_quote',
+    'update_quote',
+    'delete_quote',
     'recalculate_service_order_totals',
     'recalculate_quote_totals',
     'convert_quote_to_service_order',
@@ -66,7 +68,16 @@ test('exposes service-order transaction RPCs and blocks direct child writes', ()
     assert.match(schema, new RegExp(`FUNCTION public\\.${rpc}\\(`));
   }
   assert.match(schema, /FUNCTION public\.create_service_order\(\s*p_company_id text,\s*p_input jsonb\s*\)/);
+  assert.match(schema, /FUNCTION public\.create_quote\(\s*p_company_id text,\s*p_input jsonb\s*\)/);
+  assert.match(schema, /converted_to text/);
+  assert.match(schema, /quote_converted_order_same_company_fk/);
   assert.match(schema, /REVOKE ALL ON TABLE[\s\S]{0,800}public\."ServiceOrderItem"/);
+  assert.match(schema, /GRANT SELECT ON TABLE[\s\S]{0,80}public\."Quote"/);
+  const businessWriteGrants = schema.match(
+    /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE([\s\S]*?)TO authenticated;/,
+  )?.[1];
+  assert.ok(businessWriteGrants);
+  assert.doesNotMatch(businessWriteGrants, /Quote/);
   const writeGrants = schema.match(
     /GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE([\s\S]*?)TO authenticated;/,
   )?.[1];

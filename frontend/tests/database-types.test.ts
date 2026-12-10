@@ -19,6 +19,11 @@ it('types every public Supabase table and application RPC', () => {
   >();
 
   expectTypeOf<Database['public']['Functions']['create_service_order']['Args']>().toEqualTypeOf<{
+    p_company_id: string | null;
+    p_input: Record<string, unknown>;
+  }>();
+  expectTypeOf<Database['public']['Functions']['create_quote']['Args']>().toEqualTypeOf<{
+    p_company_id: string | null;
     p_input: Record<string, unknown>;
   }>();
   expectTypeOf<
@@ -29,4 +34,6 @@ it('types every public Supabase table and application RPC', () => {
   >();
   expectTypeOf<Database['public']['Tables']['ServiceOrder']['Row']['total_amount_cents']>()
     .toEqualTypeOf<number>();
+  expectTypeOf<Database['public']['Tables']['Quote']['Row']['converted_to']>()
+    .toEqualTypeOf<string | null>();
 });

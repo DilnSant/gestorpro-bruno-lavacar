@@ -216,10 +216,14 @@ CREATE TABLE IF NOT EXISTS public."Quote" (
   parts_total_cents integer NOT NULL DEFAULT 0 CHECK (parts_total_cents >= 0),
   discount_cents integer NOT NULL DEFAULT 0 CHECK (discount_cents >= 0),
   total_amount_cents integer NOT NULL DEFAULT 0 CHECK (total_amount_cents >= 0),
+  converted_to text,
   "createdAt" timestamptz NOT NULL DEFAULT now(),
   "updatedAt" timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT quote_id_company_unique UNIQUE (id, company_id),
   CONSTRAINT quote_company_number_unique UNIQUE (company_id, quote_number),
+  CONSTRAINT quote_converted_status_link CHECK (
+    (status = 'converted') = (converted_to IS NOT NULL)
+  ),
   CONSTRAINT quote_client_same_company_fk
     FOREIGN KEY (client_id, company_id)
     REFERENCES public."Client"(id, company_id)
@@ -248,6 +252,9 @@ CREATE TABLE IF NOT EXISTS public."QuoteItem" (
     REFERENCES public."Quote"(id, company_id)
     ON DELETE CASCADE
 );
+
+ALTER TABLE public."Quote"
+  ADD COLUMN IF NOT EXISTS converted_to text;
 
 CREATE TABLE IF NOT EXISTS public."ServiceOrder" (
   id text PRIMARY KEY DEFAULT (gen_random_uuid()::text),
@@ -296,6 +303,10 @@ CREATE TABLE IF NOT EXISTS public."ServiceOrder" (
     REFERENCES public."Quote"(id, company_id)
     ON DELETE RESTRICT
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS quote_converted_to_unique_idx
+  ON public."Quote" (converted_to)
+  WHERE converted_to IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS public."ServiceOrderItem" (
   id text PRIMARY KEY DEFAULT (gen_random_uuid()::text),
@@ -758,7 +769,10 @@ BEGIN
       RAISE EXCEPTION 'Apenas administradores podem criar orçamentos.'
         USING ERRCODE = '42501';
     END IF;
-    NEW.status := 'draft';
+    IF NEW.status NOT IN ('draft', 'sent', 'approved', 'rejected') THEN
+      RAISE EXCEPTION 'Status inicial do orçamento inválido.'
+        USING ERRCODE = '22023';
+    END IF;
     NEW.quote_number := private.allocate_document_number(NEW.company_id, 'quote');
   ELSIF NEW.quote_number IS NULL OR btrim(NEW.quote_number) = '' THEN
     NEW.quote_number := private.allocate_document_number(NEW.company_id, 'quote');
@@ -781,7 +795,8 @@ BEGIN
     RETURN OLD;
   END IF;
 
-  IF OLD.status = 'converted' THEN
+  IF OLD.status = 'converted'
+     AND current_setting('gestorpro.quote_conversion', true) IS DISTINCT FROM 'on' THEN
     RAISE EXCEPTION 'Orçamento convertido é imutável.'
       USING ERRCODE = '55000';
   END IF;
@@ -789,7 +804,11 @@ BEGIN
     RAISE EXCEPTION 'A numeração do orçamento é imutável.'
       USING ERRCODE = '55000';
   END IF;
-  IF NEW.status = 'converted'
+  IF (NEW.status = 'converted') <> (NEW.converted_to IS NOT NULL) THEN
+    RAISE EXCEPTION 'O estado convertido exige vínculo com uma ordem de serviço.'
+      USING ERRCODE = '23514';
+  END IF;
+  IF (NEW.status = 'converted' OR NEW.converted_to IS DISTINCT FROM OLD.converted_to)
      AND current_setting('gestorpro.quote_conversion', true) IS DISTINCT FROM 'on' THEN
     RAISE EXCEPTION 'Use a operação transacional de conversão do orçamento.'
       USING ERRCODE = '42501';
@@ -797,6 +816,43 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+SELECT pg_catalog.set_config('gestorpro.quote_conversion', 'on', true);
+UPDATE public."Quote" AS q
+SET converted_to = so.id
+FROM public."ServiceOrder" AS so
+WHERE so.from_quote_id = q.id
+  AND q.company_id = so.company_id
+  AND q.status = 'converted'
+  AND q.converted_to IS NULL;
+SELECT pg_catalog.set_config('gestorpro.quote_conversion', 'off', true);
+
+DO $quote_conversion_constraints$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conrelid = 'public."Quote"'::regclass
+      AND conname = 'quote_converted_status_link'
+  ) THEN
+    ALTER TABLE public."Quote"
+      ADD CONSTRAINT quote_converted_status_link CHECK (
+        (status = 'converted') = (converted_to IS NOT NULL)
+      );
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_constraint
+    WHERE conrelid = 'public."Quote"'::regclass
+      AND conname = 'quote_converted_order_same_company_fk'
+  ) THEN
+    ALTER TABLE public."Quote"
+      ADD CONSTRAINT quote_converted_order_same_company_fk
+      FOREIGN KEY (converted_to, company_id)
+      REFERENCES public."ServiceOrder"(id, company_id)
+      ON DELETE RESTRICT;
+  END IF;
+END;
+$quote_conversion_constraints$;
 
 CREATE OR REPLACE FUNCTION private.guard_quote_item_mutation()
 RETURNS trigger
@@ -1684,7 +1740,9 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.create_quote(p_input jsonb)
+DROP FUNCTION IF EXISTS public.create_quote(jsonb);
+
+CREATE OR REPLACE FUNCTION private.create_quote(p_company_id text, p_input jsonb)
 RETURNS public."Quote"
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -1695,6 +1753,7 @@ DECLARE
   v_company_id text;
   v_client_id text;
   v_vehicle_id text;
+  v_status text;
   v_quote_id text := gen_random_uuid()::text;
   v_items jsonb;
   v_item record;
@@ -1721,11 +1780,16 @@ BEGIN
     RAISE EXCEPTION 'Apenas administradores podem criar orçamentos.'
       USING ERRCODE = '42501';
   END IF;
-  v_company_id := private.resolve_company(p_input->>'company_id');
+  v_company_id := private.resolve_company(p_company_id);
   v_client_id := NULLIF(btrim(p_input->>'client_id'), '');
   v_vehicle_id := NULLIF(btrim(p_input->>'vehicle_id'), '');
+  v_status := COALESCE(NULLIF(p_input->>'status', ''), 'draft');
   IF v_client_id IS NULL OR v_vehicle_id IS NULL THEN
     RAISE EXCEPTION 'Cliente e veículo são obrigatórios.'
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_status NOT IN ('draft', 'sent', 'approved', 'rejected') THEN
+    RAISE EXCEPTION 'Status do orçamento inválido.'
       USING ERRCODE = '22023';
   END IF;
 
@@ -1770,14 +1834,14 @@ BEGIN
     id, company_id, quote_number, client_id, vehicle_id,
     client_name_snapshot, vehicle_plate_snapshot, vehicle_desc_snapshot,
     client_phone_snapshot, vehicle_color_snapshot, vehicle_porte_snapshot,
-    vehicle_km_snapshot, valid_until, checklist_avarias, payment_method,
+    vehicle_km_snapshot, status, valid_until, checklist_avarias, payment_method,
     description, notes, discount_cents
   )
   VALUES (
     v_quote_id, v_company_id, 'pending', v_client.id, v_vehicle.id,
     v_client.name, v_vehicle.plate,
     COALESCE(NULLIF(v_vehicle_description, ''), 'Veículo sem descrição'),
-    v_client.phone, v_vehicle.color, v_vehicle.porte, v_vehicle.km,
+    v_client.phone, v_vehicle.color, v_vehicle.porte, v_vehicle.km, v_status,
     NULLIF(p_input->>'valid_until', '')::timestamptz,
     NULLIF(p_input->>'checklist_avarias', ''),
     NULLIF(p_input->>'payment_method', ''),
@@ -1840,6 +1904,238 @@ BEGIN
   WHERE q.id = v_quote_id;
   RETURN v_quote;
 END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_quote(p_company_id text, p_input jsonb)
+RETURNS public."Quote"
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT private.create_quote(p_company_id, p_input);
+$function$;
+
+CREATE OR REPLACE FUNCTION private.update_quote(p_id text, p_input jsonb)
+RETURNS public."Quote"
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_quote public."Quote"%ROWTYPE;
+  v_client public."Client"%ROWTYPE;
+  v_vehicle public."Vehicle"%ROWTYPE;
+  v_company_id text;
+  v_client_id text;
+  v_vehicle_id text;
+  v_status text;
+  v_discount_cents integer;
+  v_items jsonb;
+  v_item record;
+  v_item_count integer := 0;
+  v_type text;
+  v_catalog_item_id text;
+  v_description text;
+  v_quantity numeric;
+  v_unit_price_cents integer;
+  v_position integer;
+  v_vehicle_description text;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL OR p_input IS NULL OR jsonb_typeof(p_input) <> 'object' THEN
+    RAISE EXCEPTION 'Autenticação e dados válidos são obrigatórios.'
+      USING ERRCODE = '22023';
+  END IF;
+  IF private.current_app_role() NOT IN ('platform_admin', 'company_admin') THEN
+    RAISE EXCEPTION 'Apenas administradores podem atualizar orçamentos.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_quote
+  FROM public."Quote" AS q
+  WHERE q.id = p_id
+    AND (
+      private.is_platform_admin()
+      OR q.company_id = private.current_company_id()
+    )
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Orçamento não encontrado.'
+      USING ERRCODE = 'P0002';
+  END IF;
+  IF v_quote.status = 'converted' THEN
+    RAISE EXCEPTION 'Orçamento convertido é imutável.'
+      USING ERRCODE = '55000';
+  END IF;
+
+  v_company_id := v_quote.company_id;
+  v_client_id := COALESCE(NULLIF(btrim(p_input->>'client_id'), ''), v_quote.client_id);
+  v_vehicle_id := COALESCE(NULLIF(btrim(p_input->>'vehicle_id'), ''), v_quote.vehicle_id);
+  v_status := COALESCE(NULLIF(p_input->>'status', ''), v_quote.status);
+  IF v_status NOT IN ('draft', 'sent', 'approved', 'rejected') THEN
+    RAISE EXCEPTION 'Status do orçamento inválido.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  SELECT * INTO v_client
+  FROM public."Client" AS c
+  WHERE c.id = v_client_id AND c.company_id = v_company_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Cliente não encontrado nesta empresa.'
+      USING ERRCODE = '23503';
+  END IF;
+  SELECT * INTO v_vehicle
+  FROM public."Vehicle" AS v
+  WHERE v.id = v_vehicle_id
+    AND v.company_id = v_company_id
+    AND v.client_id = v_client_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'O veículo não pertence ao cliente informado.'
+      USING ERRCODE = '23503';
+  END IF;
+
+  v_items := p_input->'items';
+  IF v_items IS NULL OR v_items = 'null'::jsonb THEN
+    v_items := '[]'::jsonb;
+  END IF;
+  IF jsonb_typeof(v_items) <> 'array' OR jsonb_array_length(v_items) > 500 THEN
+    RAISE EXCEPTION 'A lista de itens deve ser um array com até 500 itens.'
+      USING ERRCODE = '22023';
+  END IF;
+  v_discount_cents := COALESCE(NULLIF(p_input->>'discount_cents', '')::integer, 0);
+  IF v_discount_cents < 0 THEN
+    RAISE EXCEPTION 'O desconto não pode ser negativo.'
+      USING ERRCODE = '23514';
+  END IF;
+
+  v_vehicle_description := concat_ws(
+    ' ',
+    NULLIF(v_vehicle.brand, ''),
+    NULLIF(v_vehicle.model, ''),
+    v_vehicle.year::text
+  );
+  UPDATE public."Quote"
+  SET client_id = v_client.id,
+      vehicle_id = v_vehicle.id,
+      client_name_snapshot = v_client.name,
+      vehicle_plate_snapshot = v_vehicle.plate,
+      vehicle_desc_snapshot = COALESCE(NULLIF(v_vehicle_description, ''), 'Veículo sem descrição'),
+      client_phone_snapshot = v_client.phone,
+      vehicle_color_snapshot = v_vehicle.color,
+      vehicle_porte_snapshot = v_vehicle.porte,
+      vehicle_km_snapshot = v_vehicle.km,
+      status = v_status,
+      valid_until = NULLIF(p_input->>'valid_until', '')::timestamptz,
+      checklist_avarias = NULLIF(p_input->>'checklist_avarias', ''),
+      payment_method = NULLIF(p_input->>'payment_method', ''),
+      description = NULLIF(p_input->>'description', ''),
+      notes = NULLIF(p_input->>'notes', ''),
+      discount_cents = v_discount_cents
+  WHERE id = p_id;
+
+  DELETE FROM public."QuoteItem" WHERE quote_id = p_id AND company_id = v_company_id;
+  FOR v_item IN
+    SELECT item.value, item.ordinality
+    FROM jsonb_array_elements(v_items) WITH ORDINALITY AS item(value, ordinality)
+  LOOP
+    v_item_count := v_item_count + 1;
+    IF jsonb_typeof(v_item.value) <> 'object' THEN
+      RAISE EXCEPTION 'O item % deve ser um objeto.', v_item_count
+        USING ERRCODE = '22023';
+    END IF;
+    v_type := v_item.value->>'type';
+    v_description := btrim(COALESCE(v_item.value->>'description', ''));
+    v_catalog_item_id := NULLIF(btrim(v_item.value->>'catalog_item_id'), '');
+    v_quantity := COALESCE(NULLIF(v_item.value->>'quantity', '')::numeric, 1);
+    v_unit_price_cents := NULLIF(v_item.value->>'unit_price_cents', '')::integer;
+    v_position := COALESCE(
+      NULLIF(v_item.value->>'position', '')::integer,
+      (v_item.ordinality - 1)::integer
+    );
+    IF v_type IS NULL
+       OR v_type NOT IN ('service', 'part')
+       OR v_description = ''
+       OR v_quantity <= 0
+       OR v_quantity > 1000000
+       OR v_unit_price_cents IS NULL
+       OR v_unit_price_cents < 0
+       OR v_position < 0 THEN
+      RAISE EXCEPTION 'O item % contém tipo, descrição, quantidade ou preço inválido.', v_item_count
+        USING ERRCODE = '22023';
+    END IF;
+    IF v_catalog_item_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public."CatalogItem" AS ci
+      WHERE ci.id = v_catalog_item_id AND ci.company_id = v_company_id
+    ) THEN
+      RAISE EXCEPTION 'O item de catálogo informado não pertence a esta empresa.'
+        USING ERRCODE = '23503';
+    END IF;
+    INSERT INTO public."QuoteItem" (
+      company_id, quote_id, type, catalog_item_id, description,
+      quantity, unit_price_cents, position
+    )
+    VALUES (
+      v_company_id, p_id, v_type, v_catalog_item_id, v_description,
+      v_quantity, v_unit_price_cents, v_position
+    );
+  END LOOP;
+
+  PERFORM private.recalculate_document_totals('quote', p_id);
+  SELECT * INTO v_quote FROM public."Quote" WHERE id = p_id;
+  RETURN v_quote;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.update_quote(p_id text, p_input jsonb)
+RETURNS public."Quote"
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT private.update_quote(p_id, p_input);
+$function$;
+
+CREATE OR REPLACE FUNCTION private.delete_quote(p_id text)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+DECLARE
+  v_quote public."Quote"%ROWTYPE;
+BEGIN
+  IF (SELECT auth.uid()) IS NULL THEN
+    RAISE EXCEPTION 'Autenticação obrigatória.'
+      USING ERRCODE = '42501';
+  END IF;
+  IF private.current_app_role() NOT IN ('platform_admin', 'company_admin') THEN
+    RAISE EXCEPTION 'Apenas administradores podem excluir orçamentos.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_quote
+  FROM public."Quote" AS q
+  WHERE q.id = p_id
+    AND (
+      private.is_platform_admin()
+      OR q.company_id = private.current_company_id()
+    )
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Orçamento não encontrado.'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  DELETE FROM public."Quote" WHERE id = p_id;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.delete_quote(p_id text)
+RETURNS void
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT private.delete_quote(p_id);
 $function$;
 
 CREATE OR REPLACE FUNCTION public.recalculate_service_order_totals(p_service_order_id text)
@@ -1914,7 +2210,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.convert_quote_to_service_order(p_quote_id text)
+CREATE OR REPLACE FUNCTION private.convert_quote_to_service_order(p_quote_id text)
 RETURNS public."ServiceOrder"
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -2010,7 +2306,8 @@ BEGIN
   PERFORM private.recalculate_document_totals('service_order', v_order_id);
   PERFORM pg_catalog.set_config('gestorpro.quote_conversion', 'on', true);
   UPDATE public."Quote"
-  SET status = 'converted'
+  SET status = 'converted',
+      converted_to = v_order_id
   WHERE id = v_quote.id;
 
   SELECT * INTO v_order
@@ -2018,6 +2315,15 @@ BEGIN
   WHERE so.id = v_order_id;
   RETURN v_order;
 END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.convert_quote_to_service_order(p_quote_id text)
+RETURNS public."ServiceOrder"
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT private.convert_quote_to_service_order(p_quote_id);
 $function$;
 
 CREATE OR REPLACE FUNCTION private.can_access_storage_object(
@@ -2102,6 +2408,11 @@ REVOKE ALL ON FUNCTION private.validate_document_discount() FROM PUBLIC, anon, a
 REVOKE ALL ON FUNCTION private.resolve_company(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.create_client_with_vehicle(jsonb) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.create_service_order(text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.create_quote(text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.update_quote(text, jsonb) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.delete_quote(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.convert_quote_to_service_order(text)
+  FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.service_order_transition_allowed(text, text)
   FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.update_service_order(text, jsonb)
@@ -2118,6 +2429,10 @@ GRANT EXECUTE ON FUNCTION private.is_platform_admin() TO authenticated;
 GRANT EXECUTE ON FUNCTION private.can_manage_company(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.can_read_service_order(text, text) TO authenticated;
 GRANT EXECUTE ON FUNCTION private.can_access_storage_object(text, boolean) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.create_quote(text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.update_quote(text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.delete_quote(text) TO authenticated;
+GRANT EXECUTE ON FUNCTION private.convert_quote_to_service_order(text) TO authenticated;
 GRANT USAGE ON SCHEMA storage TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO authenticated;
 ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
@@ -2298,11 +2613,11 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE
   public."CatalogItem",
   public."TeamMember",
   public."Upload",
-  public."Note",
-  public."Quote",
-  public."QuoteItem"
+  public."Note"
 TO authenticated;
 GRANT SELECT ON TABLE
+  public."Quote",
+  public."QuoteItem",
   public."ServiceOrder",
   public."ServiceOrderItem",
   public."ServiceOrderResponsible"
@@ -2451,16 +2766,24 @@ CREATE POLICY notes_manage_admin
   WITH CHECK (private.can_manage_company(company_id));
 
 DROP POLICY IF EXISTS quotes_manage_admin ON public."Quote";
-CREATE POLICY quotes_manage_admin
-  ON public."Quote" FOR ALL TO authenticated
-  USING (private.can_manage_company(company_id))
-  WITH CHECK (private.can_manage_company(company_id));
+DROP POLICY IF EXISTS quotes_read_admin ON public."Quote";
+CREATE POLICY quotes_read_admin
+  ON public."Quote" FOR SELECT TO authenticated
+  USING (private.can_manage_company(company_id));
 
 DROP POLICY IF EXISTS quote_items_manage_admin ON public."QuoteItem";
-CREATE POLICY quote_items_manage_admin
-  ON public."QuoteItem" FOR ALL TO authenticated
-  USING (private.can_manage_company(company_id))
-  WITH CHECK (private.can_manage_company(company_id));
+DROP POLICY IF EXISTS quote_items_read_admin ON public."QuoteItem";
+CREATE POLICY quote_items_read_admin
+  ON public."QuoteItem" FOR SELECT TO authenticated
+  USING (
+    private.can_manage_company(company_id)
+    AND EXISTS (
+      SELECT 1
+      FROM public."Quote" AS q
+      WHERE q.id = public."QuoteItem".quote_id
+        AND q.company_id = public."QuoteItem".company_id
+    )
+  );
 
 DROP POLICY IF EXISTS service_orders_read_scope ON public."ServiceOrder";
 CREATE POLICY service_orders_read_scope
@@ -2596,7 +2919,9 @@ REVOKE ALL ON FUNCTION public.create_service_order(text, jsonb) FROM PUBLIC, ano
 REVOKE ALL ON FUNCTION public.update_service_order(text, jsonb) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.transition_service_order(text, text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.delete_service_order(text) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.create_quote(jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.create_quote(text, jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.update_quote(text, jsonb) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.delete_quote(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.recalculate_service_order_totals(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.recalculate_quote_totals(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION public.convert_quote_to_service_order(text) FROM PUBLIC, anon;
@@ -2606,7 +2931,9 @@ GRANT EXECUTE ON FUNCTION public.transition_service_order(text, text) TO authent
 GRANT EXECUTE ON FUNCTION public.delete_service_order(text) TO authenticated;
 REVOKE ALL ON FUNCTION public.create_client_with_vehicle(jsonb) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.create_client_with_vehicle(jsonb) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.create_quote(jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.create_quote(text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.update_quote(text, jsonb) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.delete_quote(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.recalculate_service_order_totals(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.recalculate_quote_totals(text) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.convert_quote_to_service_order(text) TO authenticated;

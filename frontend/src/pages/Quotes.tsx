@@ -11,53 +11,49 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { api, formatarData, formatarMoeda, lerItens, whatsappUrl, type Item } from '../lib/api';
+import { formatarData, formatarMoeda, whatsappUrl } from '../lib/api';
+import { useCompany } from '../context/CompanyContext';
+import { convertQuote, deleteQuote, listQuotes } from '../lib/services/quotes';
+import type { Quote as Orcamento } from '../lib/services/quotes';
 import StatusBadge from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 import DocumentPrintA4, { type DocumentoImprimivel } from '../components/DocumentPrintA4';
 
-type Orcamento = {
-  id: string;
-  quote_number: string;
-  client_name: string;
-  client_phone?: string | null;
-  vehicle_info: string;
-  vehicle_plate: string;
-  vehicle_desc?: string;
-  vehicle_color?: string | null;
-  vehicle_porte?: string | null;
-  vehicle_km?: number | null;
-  checklist_avarias?: string | null;
-  payment_method?: string | null;
-  valid_until: string | null;
-  description?: string | null;
-  notes?: string | null;
-  status: string;
-  discount: number;
-  total_amount: number;
-  items?: Item[];
-};
-
 const Quotes = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { user, selectedCompanyId } = useCompany();
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const [busca, setBusca] = useState('');
   const [erro, setErro] = useState('');
   const [paraImprimir, setParaImprimir] = useState<DocumentoImprimivel | null>(null);
 
   const { data: orcamentos = [], isLoading } = useQuery({
-    queryKey: ['quotes'],
-    queryFn: () => api.get<Orcamento[]>('/api/quotes'),
+    queryKey: ['quotes', targetCompanyId],
+    queryFn: () => listQuotes({ targetCompanyId }),
   });
 
   const excluir = useMutation({
-    mutationFn: (id: string) => api.delete(`/api/quotes/${id}`),
+    mutationFn: deleteQuote,
     onSuccess: () => {
       setErro('');
       queryClient.invalidateQueries({ queryKey: ['quotes'] });
     },
     onError: (e) => setErro(e instanceof Error ? e.message : 'Não foi possível excluir.'),
+  });
+
+  const converter = useMutation({
+    mutationFn: convertQuote,
+    onSuccess: (ordem) => {
+      setErro('');
+      queryClient.invalidateQueries({ queryKey: ['quotes'] });
+      queryClient.invalidateQueries({ queryKey: ['service-orders'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      navigate(`/ordens-servico/${ordem.id}`);
+    },
+    onError: (e) =>
+      setErro(e instanceof Error ? e.message : 'Não foi possível converter o orçamento.'),
   });
 
   const filtrados = useMemo(() => {
@@ -90,7 +86,7 @@ const Quotes = () => {
       payment_method: orc.payment_method,
       description: orc.description,
       notes: orc.notes,
-      items: lerItens(orc.items),
+      items: orc.items,
       discount: orc.discount ?? 0,
       total_amount: orc.total_amount,
     });
@@ -162,7 +158,7 @@ const Quotes = () => {
                 <tbody>
                   {filtrados.map((orc) => {
                     const msgWhats = `Olá ${orc.client_name}! Segue o orçamento ${orc.quote_number} da Bruno Lava Car para o veículo ${orc.vehicle_plate} no valor total de ${formatarMoeda(orc.total_amount)}.`;
-                    const podeConverter = orc.status !== 'converted' && orc.status !== 'rejected';
+                    const podeConverter = orc.status === 'approved';
                     return (
                       <tr key={orc.id} className="border-b border-slate-100 hover:bg-slate-50">
                         <td className="py-3 px-3 font-mono font-bold text-slate-900">
@@ -187,7 +183,11 @@ const Quotes = () => {
                             {podeConverter && (
                               <button
                                 type="button"
-                                onClick={() => navigate(`/ordens-servico/new?from_quote_id=${orc.id}`)}
+                                onClick={() => {
+                                  if (confirm(`Converter o orçamento ${orc.quote_number} em OS?`)) {
+                                    converter.mutate(orc.id);
+                                  }
+                                }}
                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-xs"
                                 title="Aprovar e Converter em OS"
                               >

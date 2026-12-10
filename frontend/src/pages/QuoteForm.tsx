@@ -1,7 +1,8 @@
 import { useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '../lib/api';
-import DocumentForm, { type DocumentoBase } from '../components/DocumentForm';
+import DocumentForm, { type DocumentFormPayload } from '../components/DocumentForm';
+import { getQuote, saveQuote } from '../lib/services/quotes';
+import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';
 
 const STATUS = [
@@ -12,16 +13,16 @@ const STATUS = [
 
 const CAMPOS_DATA = [{ name: 'valid_until', label: 'Válido até' }];
 
-type Orcamento = DocumentoBase & { quote_number?: string; status?: string };
-
 const QuoteForm = () => {
   const { id } = useParams();
   const queryClient = useQueryClient();
+  const { user, selectedCompanyId } = useCompany();
+  const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const editando = Boolean(id);
 
   const { data: orcamento, isLoading } = useQuery({
     queryKey: ['quote', id],
-    queryFn: () => api.get<Orcamento>(`/api/quotes/${id}`),
+    queryFn: () => getQuote(id!),
     enabled: editando,
   });
 
@@ -31,10 +32,8 @@ const QuoteForm = () => {
   // ordem que ele originou, então a tela abre em leitura.
   const convertido = orcamento?.status === 'converted';
 
-  const salvar = async (dados: Record<string, unknown>) => {
-    const salvo = editando
-      ? await api.put(`/api/quotes/${id}`, dados)
-      : await api.post('/api/quotes', dados);
+  const salvar = async (dados: DocumentFormPayload) => {
+    const salvo = await saveQuote(id ?? null, dados, targetCompanyId);
     queryClient.invalidateQueries({ queryKey: ['quotes'] });
     return salvo;
   };
