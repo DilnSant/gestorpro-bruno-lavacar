@@ -1,0 +1,63 @@
+# Bruno Lava Car — documentação do projeto
+
+Este diretório reúne as instruções de execução, o estado atual do projeto e as
+especificações de arquitetura. Leia primeiro [AGENTS.md](./AGENTS.md) e
+[PENDENCIAS.md](./PENDENCIAS.md) ao iniciar uma tarefa.
+
+## Produto e arquitetura
+
+GestorPro é um SaaS multi-tenant para oficinas. O fluxo principal conecta clientes,
+veículos, orçamentos e ordens de serviço; os documentos preservam snapshots, usam
+numeração por empresa e armazenam valores monetários em centavos.
+
+O frontend é React 19 + Vite + TypeScript. A migração em andamento faz o frontend
+usar diretamente Supabase Auth, PostgreSQL com RLS e Storage privado. O backend
+Express/Prisma permanece no repositório como legado e não deve ser considerado
+desativado até a migração de dados, configuração externa e corte de produção serem
+validados.
+
+Especificações e implementação:
+
+- [Especificação da migração para Supabase](./superpowers/specs/2026-08-28-supabase-auth-data-migration-design.md)
+- [Plano de implementação](./superpowers/plans/2026-12-07-supabase-auth-data-migration.md)
+- [Runbook de provisionamento e migração](./runbooks/supabase-provisioning-and-migration.md)
+- [Backlog legado](../BACKLOG.md)
+- [Instruções de deploy legadas](../DEPLOY.md) — revisar antes de usar; parte delas descreve a arquitetura Express anterior.
+
+## Regras de dados
+
+- `company_id`, papel e autoria são confiados ao perfil verificado no Supabase e
+  às políticas/funções do banco; a interface não é fronteira de autorização.
+- Papéis: `platform_admin`, `company_admin` e `staff`. A equipe só pode criar e
+  consultar as próprias OS.
+- Valores persistidos são inteiros em centavos (`*_cents`); totais são recalculados
+  no banco.
+- A conversão aprovada de orçamento em OS é transacional e irreversível.
+- Buckets são privados; a aplicação persiste caminhos estáveis de Storage e gera
+  URLs assinadas temporárias.
+- `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` são configurações públicas do
+  cliente. Nunca adicionar `service_role`, senha de banco ou segredo de servidor a
+  variáveis `VITE_*`.
+
+## Desenvolvimento e validação
+
+Use Node compatível com os manifests e instale dependências na raiz do workspace.
+Para alterações do frontend, execute dentro de `frontend/`:
+
+```bash
+npm test
+npx tsc -b --pretty false
+npm run lint
+npm run build
+```
+
+O SQL de `supabase/schema_bruno_lavacar.sql` é um bootstrap para o SQL Editor,
+não uma migration incremental segura para um banco com dados existentes. Revise
+e faça backup antes de aplicá-lo. A validação PGlite não substitui pgTAP em um
+ambiente Supabase/PostgreSQL de staging.
+
+## Fechamento de trabalho
+
+Ao concluir uma tarefa, atualize [PENDENCIAS.md](./PENDENCIAS.md) com o que foi
+implementado, validações executadas, limitações e configurações que ainda dependem
+do painel Supabase ou da Vercel.

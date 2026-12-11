@@ -18,7 +18,7 @@ Os estados só devem ser avançados com validação registrada.
 - [x] Task 6 — orçamentos e conversão transacional. Testes de serviço/tela, contrato SQL e conversão validada em PGlite.
 - [x] Task 7 — administração, equipe, notas, relatórios e convite seguro de staff. Testes de serviços/telas e convite passaram.
 - [x] Task 8 — uploads, logos e anexos em Storage privado; migração idempotente de arquivos legados. Testes de serviço/tela, Edge Function, contrato SQL e autorização Storage em PGlite passaram.
-- [ ] Task 9 — provisionamento de contas e migração de dados/identidades conforme decisão operacional.
+- [ ] Task 9 — provisionamento e mapeamento implementados localmente; executar o dry-run/aplicação de perfis somente em staging sanitizado e concluir a validação de dados.
 - [ ] Task 10 — remover dependências Express do frontend e preparar corte Vercel.
 - [ ] Task 11 — corte operacional e revisão de segurança em staging/produção.
 
@@ -45,6 +45,7 @@ e backup verificado.
   seguro, sem senhas fixas no repositório.
 - [ ] Configurar e testar Edge Function secrets no Supabase; nunca expor
   `service_role` no frontend.
+- [ ] Executar o dry-run do [runbook de provisionamento](./runbooks/supabase-provisioning-and-migration.md) contra cópia sanitizada, revisar a integridade e validar a aplicação dos perfis; o script não importa as tabelas de negócio.
 - [ ] Confirmar `VITE_SUPABASE_URL` e chave pública nas configurações de Preview
   e Production da Vercel (valores não são registrados neste documento).
 - [ ] Validar Root Directory `frontend`, build/output `dist` e fallback SPA na
@@ -62,11 +63,17 @@ e backup verificado.
   script de migração e cinco contratos SQL passaram. O teste direcionado de
   Storage em PGlite confirmou bucket privado, isolamento entre empresas e
   restrição de escrita para `staff`.
+- Task 9: sete testes de mapeamento, dois testes de segurança CLI e type-check
+  dos scripts passaram. O runbook e o relatório de prontidão foram criados; o
+  dry-run com banco e Supabase sanitizados não foi executado porque esse ambiente
+  externo não está configurado. O script apenas audita dados e faz upsert de
+  perfis; não migra linhas de negócio. A consulta de integridade foi executada
+  em PGlite com 12 verificações e zero referências rejeitadas.
 - `cd frontend && npx tsc -b --pretty false`, `npm run lint` e `npm run build`
   passaram. O lint reportou avisos existentes de Fast Refresh/estado em efeito;
   o build reportou aviso de chunk acima de 500 kB.
 - `supabase` CLI e Deno não estão instalados; pgTAP/Edge Function oficial não
   foram executados. SQL não foi aplicado remotamente e Docker não foi iniciado.
 - Task 9–11 e validações externas permanecem pendentes. Não declarar o corte de
-  produção concluído sem staging, backup verificado, matriz RLS e smoke test da
-  Vercel.
+  produção concluído sem importação validada em staging, backup verificado,
+  matriz RLS e smoke test da Vercel.
