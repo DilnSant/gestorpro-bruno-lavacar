@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, DollarSign, TrendingUp, Wallet } from 'lucide-react';
-import { formatarData, formatarMoeda } from '../lib/api';
+import { formatarData, formatarMoeda } from '../lib/format';
 import { getFinancialReport } from '../lib/services/reports';
 import { useCompany } from '../context/CompanyContext';
 import EmptyState from '../components/EmptyState';

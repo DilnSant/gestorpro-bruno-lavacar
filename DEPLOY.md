@@ -1,120 +1,123 @@
-# Deploy na Vercel
+# Deploy Vercel — Bruno Lava Car
 
-O repositório já está preparado: `vercel.json` na raiz, função serverless em
-`api/index.ts`, npm workspaces e Prisma apontando para Postgres. Falta criar o
-projeto e definir as variáveis.
+O deploy planejado publica somente `frontend/` como SPA estática. O navegador
+acessa Supabase Auth, PostgreSQL protegido por RLS e Storage privado; não há
+servidor Express nem rota `/api` nesse deploy. O backend legado permanece no
+repositório até a migração de dados e a janela de rollback serem aprovadas.
 
-## 1. Importar o repositório
+## 1. Configurar o projeto Vercel
 
-Em <https://vercel.com/new>, importe `DilnSant/gestorpro`.
+1. Importe `DilnSant/gestorpro-bruno-lavacar` em
+   <https://vercel.com/new>.
+2. Em **Project Settings → Build and Deployment**, defina **Root Directory**
+   como `frontend/`. Não use a raiz do monorepo: ela ainda contém a configuração
+   Vercel legada do Express.
+3. Use o preset Vite. A configuração versionada em `frontend/vercel.json` define:
+   - Install Command: `npm run vercel-install`
+   - Build Command: `npm run vercel-build` (executa `npm run build`, TypeScript
+     e Vite)
+   - Output Directory: `dist`
+   - fallback das rotas da SPA para `index.html`
+4. Não configure funções, rewrites ou variáveis de banco para o Express. Se o
+   deploy disser que falta `vercel-install`, confirme primeiro que Root Directory
+   está em `frontend/`; o script existe em `frontend/package.json`.
 
-**Deixe o Root Directory na raiz do repositório.** Não aponte para `frontend/` —
-o `vercel.json` da raiz é quem orquestra as duas partes: o frontend vira arquivo
-estático e o backend vira função.
+## 2. Variáveis do frontend
 
-As demais configurações de build já vêm do `vercel.json`; não é preciso preencher
-Build Command nem Output Directory no painel.
+Configure estes nomes em **Settings → Environment Variables** para Preview e
+Production (e Development se usar `vercel dev`):
 
-## 2. Variáveis de ambiente
-
-Em Settings → Environment Variables, para **Production** e **Preview**:
-
-| Variável | Onde encontrar o valor |
+| Variável | Valor |
 |---|---|
-| `DATABASE_URL` | Pooler do Supabase, porta 6543. **O usuário é `postgres.<ref-do-projeto>`, não `postgres`** — ver abaixo. Acrescente `?pgbouncer=true&connection_limit=1` |
-| `DIRECT_URL` | A mesma, mas conexão direta (porta 5432). O Prisma valida o schema com ela, mesmo sem migrar no build |
-| `JWT_SECRET` | Copie de `backend/.env` — ou gere outro com `openssl rand -base64 48` |
-| `CORS_ORIGINS` | A URL do projeto, ex.: `https://gestorpro.vercel.app` |
-| `NODE_ENV` | `production` |
+| `VITE_SUPABASE_URL` | URL do projeto Supabase correspondente ao ambiente |
+| `VITE_SUPABASE_ANON_KEY` | Chave pública `anon` do mesmo projeto |
 
-**Sobre o pooler.** Em serverless cada invocação abre sua própria conexão. Sem o
-pooler, um pico de acessos esgota o limite de conexões do Postgres e a aplicação
-passa a recusar requisições. O `connection_limit=1` é o que faz cada função usar
-uma conexão só.
+O cliente valida ambas durante a compilação. Preview deve apontar para um projeto
+Supabase de staging com dados e contas de teste; Production aponta para o projeto
+de produção. Se só houver um projeto, não use dados reais para smoke tests ou
+operações de migração. Depois de alterar variáveis, gere um novo deployment.
 
-**O usuário do pooler é diferente.** Esta é a pegadinha que custou um ciclo de
-deploy aqui:
+`frontend/.env.example` contém apenas os nomes. Não versione `.env.local` nem
+adicione `VITE_API_URL`, `DATABASE_URL`, senha de banco, JWT próprio, `service_role`
+ou chave Supabase secreta ao frontend. Qualquer variável `VITE_*` é incorporada
+ao código entregue ao navegador; a chave pública só é segura com RLS correto.
 
-```
-direto  postgresql://postgres:SENHA@db.<ref>.supabase.co:5432/postgres
-pooler  postgresql://postgres.<ref>:SENHA@aws-1-<região>.pooler.supabase.com:6543/postgres
-                              ^^^^^^
-```
+## 3. Configuração Supabase necessária
 
-O pooler usa o identificador do projeto no nome de usuário para saber a qual
-banco encaminhar. Com `postgres` puro ele responde
-`FATAL: no tenant identifier provided`, que o Prisma reporta como
-"credenciais inválidas" — mensagem que manda procurar no lugar errado.
+Faça as alterações no projeto Supabase do ambiente correspondente, não no bundle
+Vite:
 
-Se acontecer, `GET /health/db` diz exatamente isso.
+1. **Database:** aplique o bootstrap
+   [`supabase/schema_bruno_lavacar.sql`](./supabase/schema_bruno_lavacar.sql)
+   somente em um projeto vazio. O arquivo não é uma migration incremental para
+   um banco com dados existentes. Para atualização, use migration revisada e
+   backup restaurável conforme o
+   [runbook](./docs/runbooks/supabase-provisioning-and-migration.md).
+2. **Auth → URL Configuration:** defina o Site URL para o domínio de produção
+   confirmado. Em Redirect URLs, cadastre o domínio de produção exato, o domínio
+   Preview usado pela equipe e o padrão de Preview da Vercel
+   `https://*-<team-or-account-slug>.vercel.app/**` (substitua o slug pelo da
+   conta). Para desenvolvimento local, permita `http://localhost:5173/**`.
+   Não use wildcard amplo no domínio de produção. Confira os URLs também nos
+   templates de e-mail de convite/confirmação e teste o destino recebido.
+3. **Auth → Providers → Email:** mantenha cadastro público desabilitado. Contas
+   devem ser provisionadas por convite administrativo e associadas a um perfil
+   verificado; não use senhas fixas compartilhadas. A aplicação ainda não oferece
+   fluxo de recuperação de senha — essa pendência precisa ser resolvida antes de
+   depender desse fluxo em produção.
+4. **Edge Functions:** publique `upload-file` e `invite-staff` antes de habilitar
+   os fluxos correspondentes. O runtime deve ter `SUPABASE_URL`,
+   `SUPABASE_ANON_KEY` e `SUPABASE_SECRET_KEYS` configurados conforme o código
+   das funções. `SUPABASE_SECRET_KEYS` contém a chave secreta no campo `default`;
+   configure-a somente como segredo server-side das Edge Functions, nunca na
+   Vercel ou no frontend.
+5. **Storage:** confirme que o bucket `bruno-private` existe como privado e que
+   as políticas de `storage.objects` isolam empresa e recurso. A aplicação grava
+   caminhos estáveis e gera URLs assinadas temporárias; não torne o bucket público.
 
-**Sobre o `JWT_SECRET`.** Com ele é possível forjar um token de administrador e
-ler os dados de qualquer oficina — não existe segunda barreira depois da
-verificação do token. Use um valor diferente do de desenvolvimento, e nunca o
-coloque no repositório.
+Consulte a documentação oficial de [redirect URLs do Supabase](https://supabase.com/docs/guides/auth/redirect-urls)
+e de [controle de acesso do Storage](https://supabase.com/docs/guides/storage/security/access-control)
+para conferir a configuração atual do painel.
 
-## 3. Migrações do banco
+## 4. Verificação de Preview antes da produção
 
-**O build não roda migração.** Fazer isso a cada deploy tornaria a publicação
-dependente de credencial e conectividade de banco — foi o que quebrou os dois
-primeiros deploys aqui.
+Use contas de teste provisionadas em staging, uma empresa de teste e, quando
+possível, dois tenants:
 
-O schema já está aplicado no Supabase. Quando houver migração nova:
+1. Abra as rotas da SPA diretamente e atualize a página; devem carregar sem 404.
+2. Entre com Supabase Auth e confirme o carregamento de `profiles` e da empresa.
+3. Verifique a leitura de clientes e veículos no tenant autorizado.
+4. Como `staff`, crie e leia apenas uma OS própria; confirme que OS alheias,
+   equipe, orçamentos, notas e telas administrativas não ficam acessíveis.
+5. Como `company_admin`, crie um orçamento, aprove-o e converta-o em OS; confira
+   numeração, totais em centavos e vínculo recíproco.
+6. Envie/abra um arquivo de teste no Storage privado. Confirme que uma sessão
+   não autorizada não consegue ler o objeto e que as URLs assinadas expiram.
+7. Confira o console e a aba Network do navegador: nenhuma requisição deve ir a
+   `/api`, `localhost:3000` ou ao Express. A regressão local é
+   `frontend/tests/no-express-api.test.ts`.
 
-```bash
-npm run db:deploy      # local, com DIRECT_URL no backend/.env
-```
+Não faça cutover sem backup com restauração testada, contagens/checksums
+reconciliados, pgTAP e matriz de autorização validados em staging. O script atual
+de Task 9 prepara perfis e audita integridade, mas não importa tabelas de negócio;
+consulte o runbook antes de qualquer migração real.
 
-## 4. Verificar depois do primeiro deploy
+## 5. Monitoramento e rollback
 
-```
-curl https://SEU-PROJETO.vercel.app/health
-```
+Após publicar, acompanhe os logs do deployment Vercel e os logs de Auth, Data API,
+Edge Functions e Storage no Supabase. Investigue falhas de login/perfil, erros
+RLS, uploads e respostas 4xx/5xx; não registre senhas, tokens ou dados pessoais.
 
-Deve responder `{"ok":true}`. Se responder o HTML do frontend, o rewrite de
-`/api` não está sendo aplicado — confira se o Root Directory ficou na raiz.
+O rollback do frontend é a restauração do deployment Vercel previamente validado.
+Não redirecione esse frontend para o Express como fallback automático. Antes de
+reabrir qualquer versão legada, bloqueie o acesso de `staff` no Express ou
+suspenda os acessos afetados: o backend antigo não aplica a mesma restrição de
+autoria das OS. A janela, o responsável e os critérios de rollback precisam ser
+aprovados antes do corte.
 
-Depois, no navegador: criar conta, cadastrar a oficina, criar um cliente. Se o
-cadastro funcionar e sobreviver a um recarregamento, o Postgres está conectado.
+## Estado desta preparação
 
-## Como o deploy está montado
-
-```
-Requisição
-   │
-   ├─ /api/*   → api/index.ts → backend/src/app.ts (Express como função)
-   ├─ /health  → mesma função
-   └─ resto    → frontend/dist/index.html (SPA)
-```
-
-Frontend e API compartilham a origem, então o navegador não faz preflight e não
-há CORS entre eles. Em desenvolvimento continuam separados (5173 e 3000), e aí o
-CORS vale — por isso `CORS_ORIGINS` existe.
-
-## O que mudou para caber em serverless
-
-| Antes | Agora | Por quê |
-|---|---|---|
-| `app.listen(PORT)` | `export default criarApp()` | Função não abre porta |
-| SQLite em arquivo | Postgres | O disco é efêmero; a escrita some entre invocações |
-| Upload em `uploads/` | Bytes no banco (`Upload.data`) | Mesmo motivo |
-
-**Sobre os arquivos no banco.** É um trade-off consciente: evita depender de um
-segundo serviço e funciona em serverless, ao custo de inchar o banco e não ter
-CDN. Sustentável no limite de 10 MB por arquivo que a rota de upload já impõe.
-Quando o volume justificar, o caminho é Vercel Blob — a troca fica contida em
-`backend/src/routes/upload.ts` e `files.ts`, porque o resto do sistema já
-referencia arquivo por id, não por caminho.
-
-## Desenvolvimento local
-
-Continua funcionando, agora contra o mesmo Postgres:
-
-```bash
-npm install                 # na raiz, instala os dois workspaces
-npm run dev:backend         # porta 3000
-npm run dev:frontend        # porta 5173
-```
-
-Os testes usam um schema `teste` separado, criado e destruído a cada execução —
-nunca tocam nas tabelas de trabalho.
+O cliente frontend foi desacoplado de `/api` e o build local produz `dist`.
+O smoke test de Preview, a aplicação do schema/importação em staging, a matriz
+externa de autorização e o cutover ainda dependem de configuração e validação
+nos painéis Vercel/Supabase.

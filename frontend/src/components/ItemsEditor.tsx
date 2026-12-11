@@ -1,5 +1,7 @@
 import { Trash2 } from 'lucide-react';
-import { formatarMoeda, type CatalogItem, type Item } from '../lib/api';
+import { formatarMoeda } from '../lib/format';
+import type { Item } from '../lib/documents';
+import type { CatalogItem } from '../lib/services/catalog';
 
 interface Props {
   items: Item[];

@@ -1,5 +1,6 @@
 import PrintHeaderA4 from './PrintHeaderA4';
-import { formatarData, formatarMoeda, type Item } from '../lib/api';
+import { formatarData, formatarMoeda } from '../lib/format';
+import type { Item } from '../lib/documents';
 import { rotuloStatus } from './StatusBadge';
 
 export type DocumentoImprimivel = {

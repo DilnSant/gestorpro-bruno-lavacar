@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Plus, Pencil, Trash2, StickyNote, Paperclip, X } from 'lucide-react';
-import { formatarData } from '../lib/api';
+import { formatarData } from '../lib/format';
 import {
   deleteNote,
   listNotes,

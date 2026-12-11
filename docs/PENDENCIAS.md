@@ -19,7 +19,8 @@ Os estados só devem ser avançados com validação registrada.
 - [x] Task 7 — administração, equipe, notas, relatórios e convite seguro de staff. Testes de serviços/telas e convite passaram.
 - [x] Task 8 — uploads, logos e anexos em Storage privado; migração idempotente de arquivos legados. Testes de serviço/tela, Edge Function, contrato SQL e autorização Storage em PGlite passaram.
 - [ ] Task 9 — provisionamento e mapeamento implementados localmente; executar o dry-run/aplicação de perfis somente em staging sanitizado e concluir a validação de dados.
-- [ ] Task 10 — remover dependências Express do frontend e preparar corte Vercel.
+- [ ] Task 10 — frontend desacoplado do Express e instruções Vercel atualizadas;
+  falta smoke test no deployment Preview.
 - [ ] Task 11 — corte operacional e revisão de segurança em staging/produção.
 
 ## Itens do backlog anterior ainda relevantes
@@ -69,6 +70,12 @@ e backup verificado.
   externo não está configurado. O script apenas audita dados e faz upsert de
   perfis; não migra linhas de negócio. A consulta de integridade foi executada
   em PGlite com 12 verificações e zero referências rejeitadas.
+- Task 10 (validação local): scanner sem chamadas Express; suíte frontend
+  25/25 arquivos e 104/104 testes passou; `npx tsc -b --pretty false`,
+  `npm run lint`, `npm run build` e `npm run vercel-build` concluíram. `dist/index.html`
+  foi confirmado. O lint manteve cinco avisos já existentes; o build mantém o
+  aviso de chunk JavaScript acima de 500 kB. O smoke test Vercel Preview não foi
+  executado nesta sessão (Vercel CLI indisponível e sem URL de Preview fornecida).
 - `cd frontend && npx tsc -b --pretty false`, `npm run lint` e `npm run build`
   passaram. O lint reportou avisos existentes de Fast Refresh/estado em efeito;
   o build reportou aviso de chunk acima de 500 kB.

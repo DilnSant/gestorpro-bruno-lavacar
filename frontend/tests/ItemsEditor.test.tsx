@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import ItemsEditor from '../src/components/ItemsEditor';
-import type { Item } from '../src/lib/api';
+import type { Item } from '../src/lib/documents';
 
 const item = (over: Partial<Item> = {}): Item => ({
   type: 'part',

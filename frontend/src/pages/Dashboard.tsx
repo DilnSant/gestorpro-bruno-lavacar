@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Clock, Droplets, CheckCircle2, Plus, Sparkles } from 'lucide-react';
-import { formatarMoeda } from '../lib/api';
+import { formatarMoeda } from '../lib/format';
 import { getDashboardSummary } from '../lib/services/reports';
 import { useCompany } from '../context/CompanyContext';
 import StatusBadge from '../components/StatusBadge';

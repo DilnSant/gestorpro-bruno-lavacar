@@ -22,7 +22,12 @@ Especificações e implementação:
 - [Plano de implementação](./superpowers/plans/2026-12-07-supabase-auth-data-migration.md)
 - [Runbook de provisionamento e migração](./runbooks/supabase-provisioning-and-migration.md)
 - [Backlog legado](../BACKLOG.md)
-- [Instruções de deploy legadas](../DEPLOY.md) — revisar antes de usar; parte delas descreve a arquitetura Express anterior.
+- [Deploy Vercel do frontend Supabase](../DEPLOY.md)
+
+O frontend já não depende das rotas Express; o backend permanece no repositório
+somente como legado até a migração de dados e o rollback seguro serem validados.
+O deploy de produção não deve ser considerado concluído antes do smoke test de
+Preview e do cutover externo.
 
 ## Regras de dados
 

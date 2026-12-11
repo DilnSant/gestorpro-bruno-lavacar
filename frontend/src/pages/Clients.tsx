@@ -12,7 +12,7 @@ import {
   Search,
 } from 'lucide-react';
 import * as XLSX from 'xlsx';
-import { whatsappUrl } from '../lib/api';
+import { whatsappUrl } from '../lib/format';
 import { deleteClient, importClients, listClients, saveClient, type Client, type ClientInput } from '../lib/services/clients';
 import { useCompany } from '../context/CompanyContext';
 import PageHeader from '../components/PageHeader';

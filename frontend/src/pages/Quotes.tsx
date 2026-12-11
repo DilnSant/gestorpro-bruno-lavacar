@@ -11,7 +11,7 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { formatarData, formatarMoeda, whatsappUrl } from '../lib/api';
+import { formatarData, formatarMoeda, whatsappUrl } from '../lib/format';
 import { useCompany } from '../context/CompanyContext';
 import { convertQuote, deleteQuote, listQuotes } from '../lib/services/quotes';
 import type { Quote as Orcamento } from '../lib/services/quotes';

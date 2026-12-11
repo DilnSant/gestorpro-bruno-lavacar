@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { api, formatarMoeda, lerItens, type Item, type TeamMember } from '../lib/api';
+import { formatarMoeda } from '../lib/format';
+import { lerItens, type Item } from '../lib/documents';
 import { listClients } from '../lib/services/clients';
 import { listVehicles } from '../lib/services/vehicles';
 import { listCatalogItems } from '../lib/services/catalog';
+import { listTeamMembers } from '../lib/services/team';
 import { useCompany } from '../context/CompanyContext';
 import ItemsEditor from './ItemsEditor';
 
@@ -73,6 +75,10 @@ const DocumentForm = ({
   const navigate = useNavigate();
   const { user, selectedCompanyId } = useCompany();
   const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
+  const podeSelecionarResponsaveis =
+    mostrarResponsaveis
+    && (user?.role === 'company_admin'
+      || (user?.role === 'platform_admin' && Boolean(targetCompanyId)));
 
   const [clientId, setClientId] = useState(documento?.client_id ?? '');
   const [vehicleId, setVehicleId] = useState(documento?.vehicle_id ?? '');
@@ -121,9 +127,9 @@ const DocumentForm = ({
   });
 
   const { data: equipe = [] } = useQuery({
-    queryKey: ['team', 'active'],
-    queryFn: () => api.get<TeamMember[]>('/api/team?active=true'),
-    enabled: mostrarResponsaveis,
+    queryKey: ['team', targetCompanyId, 'active'],
+    queryFn: () => listTeamMembers({ targetCompanyId }, true),
+    enabled: podeSelecionarResponsaveis,
   });
 
   const alternarResponsavel = (id: string) => {
@@ -173,7 +179,7 @@ const DocumentForm = ({
         checklist_avarias: checklistAvarias,
         payment_method: paymentMethod,
         entry_time: entryTime || null,
-        ...(mostrarResponsaveis ? { responsible_ids: responsibleIds } : {}),
+        ...(podeSelecionarResponsaveis ? { responsible_ids: responsibleIds } : {}),
         discount: Number(discount) || 0,
         items,
         ...Object.fromEntries(camposData.map((c) => [c.name, datas[c.name] || null])),
@@ -313,7 +319,7 @@ const DocumentForm = ({
             />
           </div>
 
-          {mostrarResponsaveis && (
+          {podeSelecionarResponsaveis && (
             <div className="field full">
               <label>Equipe Responsável (Lavadores / Detalhadores)</label>
               {equipe.length === 0 ? (

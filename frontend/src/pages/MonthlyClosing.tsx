@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck, Printer } from 'lucide-react';
-import { formatarData, formatarMoeda } from '../lib/api';
+import { formatarData, formatarMoeda } from '../lib/format';
 import { getMonthlyClosing } from '../lib/services/reports';
 import { useCompany } from '../context/CompanyContext';
 import PrintHeaderA4 from '../components/PrintHeaderA4';

@@ -1,6 +1,6 @@
 import { supabase } from '../supabase';
 import type { Database } from '../database.types';
-import type { Item } from '../api';
+import type { Item } from '../documents';
 import {
   applyCompanyFilter,
   ensureNonEmpty,

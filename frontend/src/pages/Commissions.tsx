@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Printer, Percent } from 'lucide-react';
-import { formatarData, formatarMoeda } from '../lib/api';
+import { formatarData, formatarMoeda } from '../lib/format';
 import { getCommissions } from '../lib/services/reports';
 import { listTeamMembers } from '../lib/services/team';
 import { useCompany } from '../context/CompanyContext';

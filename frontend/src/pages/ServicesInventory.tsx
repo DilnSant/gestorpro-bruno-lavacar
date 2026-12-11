@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, Edit, Package, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { formatarMoeda } from '../lib/api';
+import { formatarMoeda } from '../lib/format';
 import {
   deleteCatalogItem,
   listCatalogItems,
