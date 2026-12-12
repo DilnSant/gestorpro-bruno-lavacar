@@ -44,8 +44,10 @@ Os estados só devem ser avançados com validação registrada.
   aplicar `supabase/templates/invite.html` ao template **Invite user**. O painel
   Free atual bloqueia edição sem SMTP. Sem esse template com `TokenHash`, o link
   Supabase padrão ainda pode ser consumido por scanners antes do convidado.
-- [ ] Publicar o frontend com a rota nova e executar um convite real novo em
-  produção, incluindo aceite e definição de senha.
+- [x] Publicar o frontend com a rota nova; o callback de produção retorna HTTP
+  200 e exibe a tela `Acesso à equipe`.
+- [ ] Executar um convite real novo em produção, incluindo aceite e definição
+  de senha, depois de configurar o template seguro com `TokenHash`.
 
 Consulte [BACKLOG.md](../BACKLOG.md) para justificativas e o estado histórico dos
 itens. A migração atual não deve apagar nem reatribuir dados históricos sem plano
@@ -79,8 +81,8 @@ e backup verificado.
   produção para aceitar apenas os origins estáveis local/produção e passar o
   callback por `redirectTo`. Auth Site URL e três Redirect URLs foram alterados
   e relidos no painel. Template `TokenHash` criado localmente, mas não pôde ser
-  aplicado no painel Free sem SMTP próprio; o smoke test real aguarda isso e o
-  deployment do frontend. No frontend, 26 arquivos/107 testes, TypeScript, lint
+  aplicado no painel Free sem SMTP próprio; o smoke test real aguarda isso. O
+  frontend publicado exibe a nova rota. No frontend, 26 arquivos/109 testes, TypeScript, lint
   e build passaram; o lint conserva cinco avisos preexistentes e o build conserva
   o aviso de chunk acima de 500 kB.
 - Segurança RLS em produção: aplicada a migration

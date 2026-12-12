@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AcceptInvite from '../src/pages/AcceptInvite';
 
 const auth = vi.hoisted(() => ({
+  getSession: vi.fn(),
   verifyOtp: vi.fn(),
   updateUser: vi.fn(),
 }));
@@ -29,6 +30,7 @@ function renderInvite(entry: string) {
 
 describe('aceitação de convite', () => {
   beforeEach(() => {
+    auth.getSession.mockReset();
     auth.verifyOtp.mockReset();
     auth.updateUser.mockReset();
   });
@@ -72,5 +74,17 @@ describe('aceitação de convite', () => {
 
     expect(await screen.findByText(/expirou ou já foi utilizado/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Aceitar convite' })).not.toBeInTheDocument();
+  });
+
+  it('accepts_the_default_supabase_email_redirect_session_for_compatibility', async () => {
+    auth.getSession.mockResolvedValue({
+      data: { session: { access_token: 'session-token', user: { id: 'staff-1' } } },
+      error: null,
+    });
+    renderInvite('/aceitar-convite#access_token=session-token&type=invite');
+
+    expect(await screen.findByLabelText('Nova senha')).toBeInTheDocument();
+    expect(auth.verifyOtp).not.toHaveBeenCalled();
+    expect(auth.getSession).toHaveBeenCalledOnce();
   });
 });

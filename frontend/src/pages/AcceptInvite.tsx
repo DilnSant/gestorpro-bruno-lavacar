@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 
@@ -24,12 +24,37 @@ export default function AcceptInvite() {
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const tokenHash = params.get('token_hash');
   const type = params.get('type');
-  const linkError = inviteErrorMessage(new URLSearchParams(location.hash.slice(1)).get('error_code'));
+  const hashParams = useMemo(() => new URLSearchParams(location.hash.slice(1)), [location.hash]);
+  const sessionCallbackInvite = hashParams.get('type') === 'invite' && hashParams.has('access_token');
+  const linkError = inviteErrorMessage(hashParams.get('error_code'));
   const canVerify = Boolean(tokenHash && type === 'invite' && !linkError && !verificationAttempted);
 
-  const clearInviteUrl = () => {
+  const clearInviteUrl = useCallback(() => {
     window.history.replaceState({}, '', location.pathname);
-  };
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!sessionCallbackInvite) return;
+    let active = true;
+    const restoreInviteSession = async () => {
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (!active) return;
+        clearInviteUrl();
+        if (sessionError || !data.session) {
+          setError('Não foi possível confirmar a sessão deste convite. Peça ao administrador para enviar um novo convite.');
+          return;
+        }
+        setStep('password');
+      } catch {
+        if (!active) return;
+        clearInviteUrl();
+        setError('Não foi possível confirmar a sessão do convite por causa de uma falha de conexão.');
+      }
+    };
+    void restoreInviteSession();
+    return () => { active = false; };
+  }, [sessionCallbackInvite, clearInviteUrl]);
 
   const acceptInvite = async () => {
     if (!tokenHash || type !== 'invite') {
@@ -96,12 +121,12 @@ export default function AcceptInvite() {
 
         {step === 'ready' && (
           <div className="mt-6 text-center">
-            {!linkError && <p className="mb-5 text-slate-600">Aceite o convite para criar seu acesso ao sistema.</p>}
+            {!linkError && <p className="mb-5 text-slate-600">{sessionCallbackInvite ? 'Confirmando seu convite…' : 'Aceite o convite para criar seu acesso ao sistema.'}</p>}
             {canVerify ? (
               <button type="button" onClick={acceptInvite} disabled={processing} className="rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-60">
                 {processing ? 'Validando convite…' : 'Aceitar convite'}
               </button>
-            ) : !linkError && (
+            ) : !linkError && !sessionCallbackInvite && (
               <p role="alert" className="text-sm text-red-700">Este link está incompleto ou inválido. Peça ao administrador para enviar um novo convite.</p>
             )}
           </div>
