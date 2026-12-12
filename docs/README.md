@@ -23,11 +23,25 @@ Especificações e implementação:
 - [Runbook de provisionamento e migração](./runbooks/supabase-provisioning-and-migration.md)
 - [Backlog legado](../BACKLOG.md)
 - [Deploy Vercel do frontend Supabase](../DEPLOY.md)
+- [Fluxo de aceite de convite por e-mail](./superpowers/specs/2026-12-11-supabase-invite-acceptance-flow-design.md)
 
 O frontend já não depende das rotas Express; o backend permanece no repositório
 somente como legado até a migração de dados e o rollback seguro serem validados.
-O deploy de produção não deve ser considerado concluído antes do smoke test de
-Preview e do cutover externo.
+As Edge Functions `upload-file` e `invite-staff` já estão publicadas no projeto
+Supabase de produção. O preflight CORS e a inicialização do runtime foram
+verificados; falta repetir upload e convite pelo app com uma sessão autenticada.
+O fluxo de convite agora gera callback validado por ambiente e tem a rota
+`/aceitar-convite`, que exige ação explícita antes de consumir o token e permite
+cadastrar a senha inicial. O Site URL e os três redirects locais/produção foram
+configurados em Auth no Supabase. O template customizado com `TokenHash` segue
+pendente porque o projeto Free não permite editar templates sem configurar SMTP;
+até aplicar o template, o email padrão pode continuar vulnerável a scanners.
+O RLS foi habilitado em todas as 13 tabelas do schema `public` em produção, com
+políticas multiempresa e privilégios alinhados ao schema do app. O Security
+Advisor não aponta mais tabelas públicas sem RLS; a matriz por usuário/papel
+continua pendente de validação funcional antes do corte.
+O deploy completo de produção não deve ser considerado concluído antes do smoke
+test de Preview e do cutover externo.
 
 ## Regras de dados
 

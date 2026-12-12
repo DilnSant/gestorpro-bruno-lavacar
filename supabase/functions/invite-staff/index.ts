@@ -41,9 +41,10 @@ const handler = createInviteStaffHandler({
     if (error) throw error;
     return data;
   },
-  inviteUser: async (email, name) => {
+  inviteUser: async (email, name, redirectTo) => {
     const { data, error } = await adminClient.auth.admin.inviteUserByEmail(email, {
       data: { display_name: name },
+      redirectTo,
     });
     if (error) throw error;
     if (!data.user) throw new Error('Supabase Auth did not return the invited user.');

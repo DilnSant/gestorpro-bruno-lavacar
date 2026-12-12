@@ -85,11 +85,11 @@ const Layout = () => {
 
       <aside className={`sidebar ${menuAberto ? 'open' : ''} ${colapsado ? 'collapsed' : ''}`}>
         <div className="sidebar-header">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/images/logo-menor.png"
               alt="Bruno Lava Car"
-              className="w-10 h-10 object-contain rounded-lg bg-black shrink-0 border border-neutral-800"
+              className="w-[72px] h-[72px] object-contain shrink-0"
             />
             {!colapsado && (
               <div className="min-w-0">

@@ -53,13 +53,13 @@ Vite:
    um banco com dados existentes. Para atualização, use migration revisada e
    backup restaurável conforme o
    [runbook](./docs/runbooks/supabase-provisioning-and-migration.md).
-2. **Auth → URL Configuration:** defina o Site URL para o domínio de produção
-   confirmado. Em Redirect URLs, cadastre o domínio de produção exato, o domínio
-   Preview usado pela equipe e o padrão de Preview da Vercel
-   `https://*-<team-or-account-slug>.vercel.app/**` (substitua o slug pelo da
-   conta). Para desenvolvimento local, permita `http://localhost:5173/**`.
-   Não use wildcard amplo no domínio de produção. Confira os URLs também nos
-   templates de e-mail de convite/confirmação e teste o destino recebido.
+2. **Auth → URL Configuration:** em produção, o Site URL é
+   `https://gestorpro-green.vercel.app`. Para o fluxo de convite, permita apenas
+   `https://gestorpro-green.vercel.app/aceitar-convite`,
+   `http://localhost:5173/aceitar-convite` e
+   `http://127.0.0.1:5173/aceitar-convite`. Esses três destinos já foram
+   cadastrados no projeto de produção. Não use wildcard amplo nem inclua URLs de
+   Preview sem necessidade explícita.
 3. **Auth → Providers → Email:** mantenha cadastro público desabilitado. Contas
    devem ser provisionadas por convite administrativo e associadas a um perfil
    verificado; não use senhas fixas compartilhadas. A aplicação ainda não oferece
@@ -70,8 +70,28 @@ Vite:
    `SUPABASE_ANON_KEY` e `SUPABASE_SECRET_KEYS` configurados conforme o código
    das funções. `SUPABASE_SECRET_KEYS` contém a chave secreta no campo `default`;
    configure-a somente como segredo server-side das Edge Functions, nunca na
-   Vercel ou no frontend.
-5. **Storage:** confirme que o bucket `bruno-private` existe como privado e que
+   Vercel ou no frontend. Se o navegador mostrar `Failed to send a request to
+   the Edge Function`, confira **Network → OPTIONS** para
+   `/functions/v1/upload-file` ou `/functions/v1/invite-staff`: uma resposta
+   `404` com `NOT_FOUND` indica que a função não está publicada no projeto
+   apontado pelo frontend ou que a URL pública aponta para outro projeto.
+   Depois de publicar, o preflight deve aceitar `POST` e `OPTIONS` e a chamada
+   seguinte deve chegar ao handler; confira também o log da função.
+   O convite usa o `Origin` do app para escolher um callback validado e chama
+   Auth com `redirectTo` explícito. O callback é `/aceitar-convite`.
+5. **Auth → Emails → Invite user:** a página de templates só permite substituir
+   o `ConfirmationURL` padrão por `TokenHash` quando o projeto tem SMTP próprio
+   configurado (ou o plano permite edição com o serviço de e-mail Supabase).
+   O template versionado em
+   [`supabase/templates/invite.html`](./supabase/templates/invite.html) deve ser
+   aplicado ao template **Invite user**. O link precisa manter o formato
+   `{{ .RedirectTo }}?token_hash={{ .TokenHash }}&amp;type=invite`; a tela só
+   valida o token depois que a pessoa clica em **Aceitar convite**, evitando que
+   scanners de e-mail consumam o link. O projeto atual não tem SMTP próprio e o
+   painel Free bloqueia a edição do template; não configurei um upgrade pago nem
+   usei credenciais não fornecidas. Até o template ser aplicado, não considere
+   o fluxo de convite por e-mail validado contra scanners.
+6. **Storage:** confirme que o bucket `bruno-private` existe como privado e que
    as políticas de `storage.objects` isolam empresa e recurso. A aplicação grava
    caminhos estáveis e gera URLs assinadas temporárias; não torne o bucket público.
 
@@ -96,6 +116,9 @@ possível, dois tenants:
 7. Confira o console e a aba Network do navegador: nenhuma requisição deve ir a
    `/api`, `localhost:3000` ou ao Express. A regressão local é
    `frontend/tests/no-express-api.test.ts`.
+8. Com um convite novo e SMTP/template configurados, confirme que abrir a
+   mensagem leva a `/aceitar-convite`, que o simples carregamento não verifica o
+   token, e que a senha inicial só é salva após a ação explícita do convidado.
 
 Não faça cutover sem backup com restauração testada, contagens/checksums
 reconciliados, pgTAP e matriz de autorização validados em staging. O script atual

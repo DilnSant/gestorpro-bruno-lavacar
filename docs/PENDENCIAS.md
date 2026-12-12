@@ -1,6 +1,6 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2026-12-10
+Atualizado em: 2026-12-11
 
 Este checklist acompanha a especificação
 [2026-08-28-supabase-auth-data-migration-design.md](./superpowers/specs/2026-08-28-supabase-auth-data-migration-design.md)
@@ -32,6 +32,21 @@ Os estados só devem ser avançados com validação registrada.
 - [ ] Revisar o vínculo polimórfico `Note.related_id`.
 - [ ] Configurar e validar recuperação de senha por e-mail no Supabase Auth.
 
+## Convite de acesso da equipe
+
+- [x] Implementar a rota `/aceitar-convite` com validação manual do convite,
+  formulário de senha inicial e mensagens para token inválido/expirado.
+- [x] Validar a origem no handler e enviar `redirectTo` explícito para os
+  callbacks local e de produção.
+- [x] Corrigir Auth Site URL e Redirect URLs no Supabase de produção para
+  `https://gestorpro-green.vercel.app` e os callbacks locais `:5173`.
+- [ ] Configurar SMTP próprio ou habilitar edição de templates no plano; então
+  aplicar `supabase/templates/invite.html` ao template **Invite user**. O painel
+  Free atual bloqueia edição sem SMTP. Sem esse template com `TokenHash`, o link
+  Supabase padrão ainda pode ser consumido por scanners antes do convidado.
+- [ ] Publicar o frontend com a rota nova e executar um convite real novo em
+  produção, incluindo aceite e definição de senha.
+
 Consulte [BACKLOG.md](../BACKLOG.md) para justificativas e o estado histórico dos
 itens. A migração atual não deve apagar nem reatribuir dados históricos sem plano
 e backup verificado.
@@ -44,8 +59,10 @@ e backup verificado.
 - [ ] Executar `deno test supabase/functions/upload-file/` com Deno instalado; os testes equivalentes do handler passaram com Node nativo.
 - [ ] Provisionar Auth users e `public.profiles` por procedimento administrativo
   seguro, sem senhas fixas no repositório.
-- [ ] Configurar e testar Edge Function secrets no Supabase; nunca expor
-  `service_role` no frontend.
+- [x] Confirmar variáveis de runtime das Edge Functions: `upload-file` e
+  `invite-staff` inicializaram em produção com `SUPABASE_URL`, chave pública e
+  chave secreta disponíveis no ambiente Supabase. Nunca expor `service_role` no
+  frontend.
 - [ ] Executar o dry-run do [runbook de provisionamento](./runbooks/supabase-provisioning-and-migration.md) contra cópia sanitizada, revisar a integridade e validar a aplicação dos perfis; o script não importa as tabelas de negócio.
 - [ ] Confirmar `VITE_SUPABASE_URL` e chave pública nas configurações de Preview
   e Production da Vercel (valores não são registrados neste documento).
@@ -57,6 +74,36 @@ e backup verificado.
   janela de desligamento do Express antes de produção.
 
 ## Última execução registrada
+
+- Convites (2026-12-11): a Edge Function `invite-staff` foi atualizada em
+  produção para aceitar apenas os origins estáveis local/produção e passar o
+  callback por `redirectTo`. Auth Site URL e três Redirect URLs foram alterados
+  e relidos no painel. Template `TokenHash` criado localmente, mas não pôde ser
+  aplicado no painel Free sem SMTP próprio; o smoke test real aguarda isso e o
+  deployment do frontend. No frontend, 26 arquivos/107 testes, TypeScript, lint
+  e build passaram; o lint conserva cinco avisos preexistentes e o build conserva
+  o aviso de chunk acima de 500 kB.
+- Segurança RLS em produção: aplicada a migration
+  `20261211230737_harden_public_table_rls.sql` às 13 tabelas do schema `public`.
+  A verificação de catálogo confirmou RLS ativo em todas, sem acesso `SELECT`
+  para `anon`, com políticas por empresa/papel e grants mínimos para as operações
+  do app. Os cinco helpers `private.*` só podem ser executados por
+  `authenticated`. O Security Advisor deixou de reportar `rls_disabled_in_public`;
+  resta executar a matriz funcional por usuário/tenant e papel em staging.
+- O Security Advisor ainda reporta `Leaked Password Protection Disabled` na
+  configuração do Supabase Auth. É uma configuração do projeto e permanece
+  pendente de revisão no painel.
+- Edge Functions: `upload-file` e `invite-staff` foram publicadas no projeto
+  Supabase de produção após autorização explícita. A listagem confirma ambas
+  `ACTIVE`, versão 1, com `verify_jwt=true`. Os preflights `OPTIONS` retornam
+  HTTP 204 com `POST, OPTIONS` e os cabeçalhos necessários. Logs confirmam boot
+  do runtime; uma chamada sintética sem sessão alcançou o handler e foi rejeitada
+  com `bad_jwt`, sem criar upload nem convite. Falta repetir ambos os fluxos pelo
+  app com sessão autenticada.
+- Diagnóstico anterior de Edge Functions: os preflights `OPTIONS` para
+  `/functions/v1/upload-file` e `/functions/v1/invite-staff`, usando a URL
+  configurada em `frontend/.env.local`, responderam HTTP 404 com `NOT_FOUND`.
+  Isso confirmou que as duas funções estavam ausentes naquele momento.
 
 - Task 7: 19 testes focados de serviços/telas, mais cinco testes da Edge Function
   de convite, passaram; TypeScript e lint terminaram sem erros.

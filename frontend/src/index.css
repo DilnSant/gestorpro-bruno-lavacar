@@ -93,23 +93,34 @@ button {
   width: 80px;
 }
 
+.sidebar.collapsed .sidebar-header {
+  padding-inline: 0.5rem;
+}
+
+.sidebar.collapsed .sidebar-header img {
+  width: 28px;
+  height: 28px;
+}
+
 .sidebar-header {
-  padding: 1.25rem 1rem;
+  padding: 0.75rem;
   border-bottom: 1px solid #1F2937;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.5rem;
+  gap: 0.25rem;
 }
 
 .sidebar-header h2 {
   margin: 0;
   color: #22C55E;
-  font-size: 1.125rem;
+  font-size: 0.75rem;
+  line-height: 1.15;
 }
 
 .company-badge {
-  font-size: 0.7rem;
+  font-size: 0.5625rem;
+  line-height: 1.2;
   color: #FACC15;
   margin-top: 0.125rem;
   font-weight: 600;

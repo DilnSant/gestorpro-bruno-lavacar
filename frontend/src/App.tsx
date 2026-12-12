@@ -20,6 +20,7 @@ import TeamMembers from './pages/TeamMembers';
 import Commissions from './pages/Commissions';
 import MonthlyClosing from './pages/MonthlyClosing';
 import Financial from './pages/Financial';
+import AcceptInvite from './pages/AcceptInvite';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -60,6 +61,7 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/aceitar-convite" element={<AcceptInvite />} />
       <Route path="/setup" element={<SetupRedirect />} />
 
       <Route

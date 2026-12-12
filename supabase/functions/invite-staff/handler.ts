@@ -8,7 +8,7 @@ export type StaffProfileInput = {
 export type InviteDependencies = {
   authenticate: (token: string) => Promise<{ id: string } | null>;
   getProfile: (userId: string) => Promise<{ role: string; company_id: string | null } | null>;
-  inviteUser: (email: string, name: string) => Promise<{ id: string }>;
+  inviteUser: (email: string, name: string, redirectTo: string) => Promise<{ id: string }>;
   createProfile: (profile: StaffProfileInput) => Promise<void>;
   deleteInvitedUser: (userId: string) => Promise<void>;
   reportError?: (stage: string, error: unknown) => void;
@@ -19,6 +19,12 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'authorization, apikey, x-client-info, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
+
+const INVITE_ORIGINS = new Set([
+  'https://gestorpro-green.vercel.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+]);
 
 function respond(status: number, body?: Record<string, unknown>) {
   return new Response(body ? JSON.stringify(body) : null, {
@@ -42,6 +48,11 @@ export function createInviteStaffHandler(dependencies: InviteDependencies) {
   return async (request: Request): Promise<Response> => {
     if (request.method === 'OPTIONS') return respond(204);
     if (request.method !== 'POST') return respond(405, { error: 'Método não permitido.' });
+
+    const origin = request.headers.get('origin');
+    if (!origin || !INVITE_ORIGINS.has(origin)) {
+      return respond(403, { error: 'Origem não autorizada para enviar convites.' });
+    }
 
     const authorization = request.headers.get('authorization') ?? '';
     const token = authorization.match(/^Bearer\s+(.+)$/i)?.[1];
@@ -90,7 +101,11 @@ export function createInviteStaffHandler(dependencies: InviteDependencies) {
 
     let invitedUserId: string | null = null;
     try {
-      const invited = await dependencies.inviteUser(email, name);
+      const invited = await dependencies.inviteUser(
+        email,
+        name,
+        `${origin}/aceitar-convite`,
+      );
       invitedUserId = invited.id;
       await dependencies.createProfile({
         id: invited.id,

@@ -6,7 +6,7 @@ describe('invite-staff Edge Function', () => {
   let state: {
     role: string;
     companyId: string | null;
-    invited: Array<{ email: string; name: string }>;
+    invited: Array<{ email: string; name: string; redirectTo: string }>;
     profiles: Array<{ id: string; display_name: string; role: string; company_id: string }>;
     deleted: string[];
   };
@@ -26,8 +26,8 @@ describe('invite-staff Edge Function', () => {
         role: state.role,
         company_id: state.companyId,
       }),
-      inviteUser: async (email, name) => {
-        state.invited.push({ email, name });
+      inviteUser: async (email, name, redirectTo) => {
+        state.invited.push({ email, name, redirectTo });
         return { id: 'new-user-1' };
       },
       createProfile: async (profile) => {
@@ -39,10 +39,14 @@ describe('invite-staff Edge Function', () => {
     };
   });
 
-  const request = (body: unknown, authorization = 'Bearer valid-token') =>
+  const request = (
+    body: unknown,
+    origin = 'https://gestorpro-green.vercel.app',
+    authorization = 'Bearer valid-token',
+  ) =>
     new Request('https://example.test/functions/v1/invite-staff', {
       method: 'POST',
-      headers: { authorization, 'content-type': 'application/json' },
+      headers: { authorization, 'content-type': 'application/json', origin },
       body: JSON.stringify(body),
     });
 
@@ -52,13 +56,35 @@ describe('invite-staff Edge Function', () => {
     );
 
     assert.equal(response.status, 201);
-    assert.deepEqual(state.invited, [{ email: 'new@example.com', name: 'Ana' }]);
+    assert.deepEqual(state.invited, [{
+      email: 'new@example.com',
+      name: 'Ana',
+      redirectTo: 'https://gestorpro-green.vercel.app/aceitar-convite',
+    }]);
     assert.deepEqual(state.profiles, [{
       id: 'new-user-1',
       display_name: 'Ana',
       role: 'staff',
       company_id: 'company-1',
     }]);
+  });
+
+  it('rejects_unapproved_origins_before_sending_an_invitation', async () => {
+    const response = await createInviteStaffHandler(dependencies)(
+      request({ email: 'new@example.com', name: 'Ana' }, 'https://attacker.example'),
+    );
+
+    assert.equal(response.status, 403);
+    assert.equal(state.invited.length, 0);
+  });
+
+  it('uses_the_local_vite_origin_for_local_invitations', async () => {
+    const response = await createInviteStaffHandler(dependencies)(
+      request({ email: 'new@example.com', name: 'Ana' }, 'http://127.0.0.1:5173'),
+    );
+
+    assert.equal(response.status, 201);
+    assert.equal(state.invited[0]?.redirectTo, 'http://127.0.0.1:5173/aceitar-convite');
   });
 
   it('rejects_non_company_admins_without_inviting', async () => {
