@@ -68,6 +68,11 @@ e backup verificado.
 - [ ] Executar o dry-run do [runbook de provisionamento](./runbooks/supabase-provisioning-and-migration.md) contra cópia sanitizada, revisar a integridade e validar a aplicação dos perfis; o script não importa as tabelas de negócio.
 - [ ] Confirmar `VITE_SUPABASE_URL` e chave pública nas configurações de Preview
   e Production da Vercel (valores não são registrados neste documento).
+- [ ] Confirmar em Supabase Auth > URL Configuration o redirect exato
+  `https://gestorpro-green.vercel.app/redefinir-senha` e executar um smoke test
+  real de recuperação de senha, incluindo recebimento do e-mail, link vigente,
+  gravação da nova senha e novo login. A rota Vercel responde HTTP 200, mas
+  allowlist e entrega de e-mail ainda não foram verificadas nesta sessão.
 - [x] Revalidar conexão Supabase de produção: após uma falha DNS `NXDOMAIN` em
   2026-12-21, o hostname voltou a resolver e `/auth/v1/settings` respondeu HTTP
   200 com a chave pública do bundle Vercel. O login real com uma conta válida
@@ -80,6 +85,15 @@ e backup verificado.
   janela de desligamento do Express antes de produção.
 
 ## Última execução registrada
+
+- Recuperação de senha (2026-12-21): adicionados o link “Esqueci minha senha”
+  na tela de login, páginas públicas de solicitação e redefinição, validação da
+  sessão Supabase, validação de senha, atualização via `updateUser`, sign-out
+  local e retorno ao login. Callbacks locais `localhost:5173` e
+  `127.0.0.1:5173` adicionados ao `supabase/config.jsonc`. Testes focados
+  password-recovery e routes passaram (9/9); a rota de produção
+  `/redefinir-senha` respondeu HTTP 200. Ainda não foi validada a allowlist
+  hospedada no Supabase nem um e-mail real.
 
 - Login Vercel (2026-12-21): `/login` responde HTTP 200 e o bundle aponta para
   `xnjtjnundjrginwqmaxa.supabase.co`, mas a consulta DNS pública retornou

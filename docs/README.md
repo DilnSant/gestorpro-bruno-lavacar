@@ -24,6 +24,7 @@ Especificações e implementação:
 - [Backlog legado](../BACKLOG.md)
 - [Deploy Vercel do frontend Supabase](../DEPLOY.md)
 - [Fluxo de aceite de convite por e-mail](./superpowers/specs/2026-12-11-supabase-invite-acceptance-flow-design.md)
+- [Fluxo de recuperação de senha](./superpowers/specs/2026-12-21-supabase-password-recovery-design.md)
 
 O frontend já não depende das rotas Express; o backend permanece no repositório
 somente como legado até a migração de dados e o rollback seguro serem validados.
@@ -36,6 +37,15 @@ cadastrar a senha inicial. O Site URL e os três redirects locais/produção for
 configurados em Auth no Supabase. O template customizado com `TokenHash` segue
 pendente porque o projeto Free não permite editar templates sem configurar SMTP;
 até aplicar o template, o email padrão pode continuar vulnerável a scanners.
+O login agora oferece “Esqueci minha senha”, com solicitação neutra e rotas
+públicas `/recuperar-senha` e `/redefinir-senha`. A troca exige uma sessão de
+recuperação válida, senha de pelo menos oito caracteres e confirmação; depois
+encerra a sessão local e retorna ao login. Os redirects locais estão no
+`supabase/config.jsonc`. Antes de enviar um link real, confirme em Supabase Auth
+URL Configuration a URL exata
+`https://gestorpro-green.vercel.app/redefinir-senha`; a sessão de dashboard
+disponível não permitiu verificar a allowlist remota. A rota Vercel responde
+HTTP 200, mas isso não valida a entrega nem o consumo de um e-mail real.
 O RLS foi habilitado em todas as 13 tabelas do schema `public` em produção, com
 políticas multiempresa e privilégios alinhados ao schema do app. O Security
 Advisor não aponta mais tabelas públicas sem RLS; a matriz por usuário/papel

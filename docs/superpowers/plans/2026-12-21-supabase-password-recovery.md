@@ -96,11 +96,11 @@
 - Modify: `docs/README.md`
 - Modify: `docs/PENDENCIAS.md`
 
-- [ ] **Step 1: Document** the user flow and the exact hosted Supabase callback `https://gestorpro-green.vercel.app/redefinir-senha`.
-- [ ] **Step 2: Record** that production Auth Redirect URL allowlisting and real e-mail/password-reset smoke test require dashboard access.
-- [ ] **Step 3: Run frontend tests, TypeScript, lint and build** using the commands in `docs/AGENTS.md`.
-- [ ] **Step 4: Verify the production callback path returns the Vercel SPA** after deployment and do not claim email reset works until a real link is exercised.
-- [ ] **Step 5: Commit** as `docs: document Supabase password recovery rollout`.
+- [x] **Step 1: Document** the user flow and the exact hosted Supabase callback `https://gestorpro-green.vercel.app/redefinir-senha`.
+- [x] **Step 2: Record** that production Auth Redirect URL allowlisting and real e-mail/password-reset smoke test require dashboard access.
+- [x] **Step 3: Run frontend tests, TypeScript, lint and build** using the commands in `docs/AGENTS.md`.
+- [x] **Step 4: Verify the production callback path returns the Vercel SPA** after deployment and do not claim email reset works until a real link is exercised.
+- [x] **Step 5: Commit** as `docs: document Supabase password recovery rollout`.
 
 ## Self-review
 
