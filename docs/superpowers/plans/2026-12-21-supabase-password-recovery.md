@@ -67,11 +67,11 @@
 - Calls `supabase.auth.updateUser({ password })` only after password length and confirmation checks pass.
 - Calls `supabase.auth.signOut({ scope: 'local' })` after a successful update, then navigates to `/login` with transient success state.
 
-- [ ] **Step 1: Add failing tests** for no-session/expired callback, password under eight characters, mismatched confirmation, successful update, local sign-out, and success navigation.
-- [ ] **Step 2: Run the focused test and confirm the reset page is missing** and the specified cases fail.
-- [ ] **Step 3: Implement the callback page**; clear query/hash token material only after session detection, and never update a password on load.
-- [ ] **Step 4: Run `npm test -- --run tests/password-recovery.test.tsx`** and confirm all callback cases pass.
-- [ ] **Step 5: Commit** as `feat: set password from Supabase recovery link`.
+- [x] **Step 1: Add failing tests** for no-session/expired callback, password under eight characters, mismatched confirmation, successful update, local sign-out, and success navigation.
+- [x] **Step 2: Run the focused test and confirm the reset page is missing** and the specified cases fail.
+- [x] **Step 3: Implement the callback page**; clear query/hash token material only after session detection, and never update a password on load.
+- [x] **Step 4: Run `npm test -- --run tests/password-recovery.test.tsx`** and confirm all callback cases pass.
+- [x] **Step 5: Commit** as `feat: set password from Supabase recovery link`.
 
 ### Task 3: Wire public routes and exact local redirects
 

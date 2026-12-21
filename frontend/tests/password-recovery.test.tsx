@@ -1,13 +1,18 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import Login from '../src/pages/Login';
 import RequestPasswordReset from '../src/pages/RequestPasswordReset';
+import ResetPassword from '../src/pages/ResetPassword';
 
 const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   resetPasswordForEmail: vi.fn(),
+  getSession: vi.fn(),
+  updateUser: vi.fn(),
+  signOut: vi.fn(),
+  unsubscribe: vi.fn(),
 }));
 
 vi.mock('../src/context/CompanyContext', () => ({
@@ -15,12 +20,83 @@ vi.mock('../src/context/CompanyContext', () => ({
 }));
 
 vi.mock('../src/lib/supabase', () => ({
-  supabase: { auth: { resetPasswordForEmail: mocks.resetPasswordForEmail } },
+  supabase: {
+    auth: {
+      resetPasswordForEmail: mocks.resetPasswordForEmail,
+      getSession: mocks.getSession,
+      updateUser: mocks.updateUser,
+      signOut: mocks.signOut,
+      onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: mocks.unsubscribe } } })),
+    },
+  },
 }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.resetPasswordForEmail.mockResolvedValue({ error: null });
+  mocks.getSession.mockResolvedValue({ data: { session: null }, error: null });
+  mocks.updateUser.mockResolvedValue({ error: null });
+  mocks.signOut.mockResolvedValue({ error: null });
+  window.history.replaceState({}, '', '/');
+});
+
+function LocationState() {
+  const location = useLocation();
+  return <output data-testid="login-state">{String(Boolean((location.state as { passwordReset?: boolean } | null)?.passwordReset))}</output>;
+}
+
+function renderResetRoute() {
+  return render(
+    <MemoryRouter initialEntries={['/redefinir-senha']}>
+      <Routes>
+        <Route path="/redefinir-senha" element={<ResetPassword />} />
+        <Route path="/login" element={<><h1>Login</h1><LocationState /></>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+describe('callback de recuperação de senha', () => {
+  it('não mostra o formulário sem sessão e não altera senha em link expirado', async () => {
+    renderResetRoute();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/link.*inválido ou expirado/i);
+    expect(screen.queryByLabelText('Nova senha')).not.toBeInTheDocument();
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('não envia senha fraca nem confirmação diferente', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1' } } }, error: null });
+    renderResetRoute();
+    const password = await screen.findByLabelText('Nova senha');
+    await userEvent.type(password, 'short');
+    await userEvent.type(screen.getByLabelText('Confirmar nova senha'), 'short');
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar nova senha' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/pelo menos 8 caracteres/i);
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+
+    await userEvent.clear(password);
+    await userEvent.type(password, 'SenhaForte123');
+    await userEvent.clear(screen.getByLabelText('Confirmar nova senha'));
+    await userEvent.type(screen.getByLabelText('Confirmar nova senha'), 'SenhaDiferente123');
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar nova senha' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/senhas não são iguais/i);
+    expect(mocks.updateUser).not.toHaveBeenCalled();
+  });
+
+  it('atualiza senha, encerra sessão local, limpa tokens da URL e volta ao login', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1' } } }, error: null });
+    window.history.replaceState({}, '', '/redefinir-senha?code=secret#access_token=secret');
+    renderResetRoute();
+    await userEvent.type(await screen.findByLabelText('Nova senha'), 'SenhaForte123');
+    await userEvent.type(screen.getByLabelText('Confirmar nova senha'), 'SenhaForte123');
+    await userEvent.click(screen.getByRole('button', { name: 'Salvar nova senha' }));
+
+    await waitFor(() => expect(mocks.updateUser).toHaveBeenCalledWith({ password: 'SenhaForte123' }));
+    expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' });
+    expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument();
+    expect(screen.getByTestId('login-state')).toHaveTextContent('true');
+    expect(window.location.href).toBe(`${window.location.origin}/redefinir-senha`);
+  });
 });
 
 describe('solicitação de recuperação de senha', () => {
