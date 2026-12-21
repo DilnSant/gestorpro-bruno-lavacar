@@ -68,10 +68,10 @@ e backup verificado.
 - [ ] Executar o dry-run do [runbook de provisionamento](./runbooks/supabase-provisioning-and-migration.md) contra cópia sanitizada, revisar a integridade e validar a aplicação dos perfis; o script não importa as tabelas de negócio.
 - [ ] Confirmar `VITE_SUPABASE_URL` e chave pública nas configurações de Preview
   e Production da Vercel (valores não são registrados neste documento).
-- [ ] Restaurar/identificar o projeto Supabase usado em produção: em 2026-12-21,
-  `xnjtjnundjrginwqmaxa.supabase.co` retornou DNS `NXDOMAIN`; o dashboard exige
-  autenticação para confirmar se o projeto foi removido ou se a URL mudou.
-  Depois, revisar as variáveis públicas Vercel e repetir login, convite e upload.
+- [x] Revalidar conexão Supabase de produção: após uma falha DNS `NXDOMAIN` em
+  2026-12-21, o hostname voltou a resolver e `/auth/v1/settings` respondeu HTTP
+  200 com a chave pública do bundle Vercel. O login real com uma conta válida
+  ainda precisa de smoke test pelo usuário.
 - [ ] Validar Root Directory `frontend`, build/output `dist` e fallback SPA na
   Vercel Preview.
 - [ ] Executar matriz de acesso multi-tenant e por papel, incluindo Storage,
@@ -91,6 +91,10 @@ e backup verificado.
   os utilitários Tailwind; o erro de fetch agora recebe mensagem em português.
   Teste focado: 12/12 passou; TypeScript, lint e build passaram (cinco avisos de
   lint preexistentes e aviso de chunk acima de 500 kB).
+- Verificação posterior do Auth (2026-12-21): DNS público respondeu A records
+  para o hostname; `/auth/v1/settings` respondeu HTTP 200 ao usar a chave pública
+  do bundle de produção. O endpoint está alcançável agora. Não foi executado
+  login com credenciais de usuário; repetir o teste real no app.
 
 - Convites (2026-12-11): a Edge Function `invite-staff` foi atualizada em
   produção para aceitar apenas os origins estáveis local/produção e passar o
