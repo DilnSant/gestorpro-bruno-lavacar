@@ -50,6 +50,28 @@ button {
   font-family: inherit;
 }
 
+/* This rule is unlayered so it takes precedence over Tailwind's @layer utilities. */
+button.login-submit {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  border: 1px solid #16a34a;
+  border-radius: 0.5rem;
+  background-color: #22c55e;
+  color: #052e16;
+  font-weight: 700;
+  font-size: 0.875rem;
+  transition: background-color 0.15s ease;
+}
+
+button.login-submit:hover:not(:disabled) {
+  background-color: #16a34a;
+}
+
+button.login-submit:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
 /* Utils */
 .btn-primary {
   background-color: var(--primary-color);

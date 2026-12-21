@@ -65,6 +65,23 @@ describe('PageHeader', () => {
 });
 
 describe('Login', () => {
+  it('explica falha de conexão e mantém contraste no botão de entrada', async () => {
+    mocks.login.mockRejectedValue(new Error('Failed to fetch'));
+    render(
+      <MemoryRouter>
+        <Login />
+      </MemoryRouter>,
+    );
+
+    const submit = screen.getByRole('button', { name: 'Entrar no Sistema' });
+    expect(submit).toHaveClass('login-submit');
+    await userEvent.type(screen.getByLabelText('E-mail'), 'admin@example.com');
+    await userEvent.type(screen.getByLabelText('Senha'), 'senha-correta');
+    await userEvent.click(submit);
+
+    expect(await screen.findByText(/Não foi possível conectar ao serviço de autenticação/)).toBeInTheDocument();
+  });
+
   it('mostra o erro retornado pelo Supabase Auth', async () => {
     mocks.login.mockRejectedValue(new Error('E-mail ou senha inválidos.'));
     render(

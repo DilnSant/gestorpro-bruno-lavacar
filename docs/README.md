@@ -42,6 +42,12 @@ Advisor não aponta mais tabelas públicas sem RLS; a matriz por usuário/papel
 continua pendente de validação funcional antes do corte.
 O deploy completo de produção não deve ser considerado concluído antes do smoke
 test de Preview e do cutover externo.
+Em 2026-12-21, a página de login da Vercel respondeu HTTP 200, mas a conexão com
+`xnjtjnundjrginwqmaxa.supabase.co` falhou com DNS `NXDOMAIN`/`ERR_NAME_NOT_RESOLVED`.
+O dashboard Supabase solicitou autenticação, então ainda é necessário verificar
+se o projeto foi removido/renomeado ou se a URL pública precisa ser atualizada.
+O login só poderá ser validado novamente depois de restaurar uma URL de projeto
+Supabase resolvível e atualizar as variáveis da Vercel quando necessário.
 
 ## Regras de dados
 

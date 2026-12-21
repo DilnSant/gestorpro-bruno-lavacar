@@ -1,6 +1,6 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2026-12-11
+Atualizado em: 2026-12-21
 
 Este checklist acompanha a especificação
 [2026-08-28-supabase-auth-data-migration-design.md](./superpowers/specs/2026-08-28-supabase-auth-data-migration-design.md)
@@ -68,6 +68,10 @@ e backup verificado.
 - [ ] Executar o dry-run do [runbook de provisionamento](./runbooks/supabase-provisioning-and-migration.md) contra cópia sanitizada, revisar a integridade e validar a aplicação dos perfis; o script não importa as tabelas de negócio.
 - [ ] Confirmar `VITE_SUPABASE_URL` e chave pública nas configurações de Preview
   e Production da Vercel (valores não são registrados neste documento).
+- [ ] Restaurar/identificar o projeto Supabase usado em produção: em 2026-12-21,
+  `xnjtjnundjrginwqmaxa.supabase.co` retornou DNS `NXDOMAIN`; o dashboard exige
+  autenticação para confirmar se o projeto foi removido ou se a URL mudou.
+  Depois, revisar as variáveis públicas Vercel e repetir login, convite e upload.
 - [ ] Validar Root Directory `frontend`, build/output `dist` e fallback SPA na
   Vercel Preview.
 - [ ] Executar matriz de acesso multi-tenant e por papel, incluindo Storage,
@@ -76,6 +80,17 @@ e backup verificado.
   janela de desligamento do Express antes de produção.
 
 ## Última execução registrada
+
+- Login Vercel (2026-12-21): `/login` responde HTTP 200 e o bundle aponta para
+  `xnjtjnundjrginwqmaxa.supabase.co`, mas a consulta DNS pública retornou
+  `NXDOMAIN` e o browser registrou `ERR_NAME_NOT_RESOLVED`; a falha está antes
+  do Auth e não pode ser corrigida apenas no frontend. A sessão do dashboard
+  Supabase está desconectada, portanto restaurar/identificar o projeto depende
+  de acesso autenticado à conta. Corrigido o botão Entrar, que era transparente
+  porque a regra global não delimitada `button { background: none }` sobrepunha
+  os utilitários Tailwind; o erro de fetch agora recebe mensagem em português.
+  Teste focado: 12/12 passou; TypeScript, lint e build passaram (cinco avisos de
+  lint preexistentes e aviso de chunk acima de 500 kB).
 
 - Convites (2026-12-11): a Edge Function `invite-staff` foi atualizada em
   produção para aceitar apenas os origins estáveis local/produção e passar o

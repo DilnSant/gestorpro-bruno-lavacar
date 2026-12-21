@@ -20,7 +20,12 @@ const Login = () => {
       await login(email, senha);
       navigate('/dashboard');
     } catch (e) {
-      setErro(e instanceof Error ? e.message : 'Não foi possível continuar.');
+      const message = e instanceof Error ? e.message : 'Não foi possível continuar.';
+      setErro(
+        message === 'Failed to fetch'
+          ? 'Não foi possível conectar ao serviço de autenticação. Verifique a conexão e a configuração do projeto Supabase.'
+          : message,
+      );
     } finally {
       setProcessando(false);
     }
@@ -90,7 +95,7 @@ const Login = () => {
           <button
             type="submit"
             disabled={processando}
-            className="w-full py-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm transition-colors cursor-pointer disabled:opacity-60"
+            className="login-submit w-full py-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-neutral-950 font-bold text-sm transition-colors cursor-pointer disabled:opacity-60"
           >
             {processando ? 'Entrando…' : 'Entrar no Sistema'}
           </button>
