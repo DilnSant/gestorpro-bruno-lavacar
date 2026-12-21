@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCompany } from '../context/CompanyContext';
 import { Lock, Mail } from 'lucide-react';
 
@@ -11,6 +11,8 @@ const Login = () => {
 
   const { login, authError } = useCompany();
   const navigate = useNavigate();
+  const location = useLocation();
+  const passwordReset = (location.state as { passwordReset?: boolean } | null)?.passwordReset;
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,6 +53,11 @@ const Login = () => {
         {(erro || authError) && (
           <div className="mb-4 p-3 rounded-lg bg-red-950/60 border border-red-800 text-red-200 text-sm">
             {erro || authError}
+          </div>
+        )}
+        {passwordReset && (
+          <div role="status" className="mb-4 rounded-lg border border-emerald-800 bg-emerald-950/60 p-3 text-sm text-emerald-200">
+            Senha atualizada. Entre com sua nova senha.
           </div>
         )}
 
@@ -100,6 +107,12 @@ const Login = () => {
             {processando ? 'Entrando…' : 'Entrar no Sistema'}
           </button>
         </form>
+
+        <p className="mt-4 mb-0 text-center text-sm">
+          <Link to="/recuperar-senha" className="font-semibold text-emerald-400 hover:text-emerald-300">
+            Esqueci minha senha
+          </Link>
+        </p>
 
         <p className="text-center text-xs text-slate-500 mt-6 mb-0">
           Uso exclusivo da equipe Bruno Lava Car — Florianópolis / SC
