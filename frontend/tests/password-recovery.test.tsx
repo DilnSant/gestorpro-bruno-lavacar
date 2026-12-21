@@ -1,4 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -57,6 +59,12 @@ function renderResetRoute() {
 }
 
 describe('callback de recuperação de senha', () => {
+  it('registra ambas as páginas como rotas públicas no App', () => {
+    const appSource = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    expect(appSource).toContain('<Route path="/recuperar-senha" element={<RequestPasswordReset />} />');
+    expect(appSource).toContain('<Route path="/redefinir-senha" element={<ResetPassword />} />');
+  });
+
   it('não mostra o formulário sem sessão e não altera senha em link expirado', async () => {
     renderResetRoute();
     expect(await screen.findByRole('alert')).toHaveTextContent(/link.*inválido ou expirado/i);

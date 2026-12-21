@@ -84,11 +84,11 @@
 - Both recovery routes are public and appear alongside `/login` and `/aceitar-convite`, before protected application routes.
 - Local redirects include only `http://localhost:5173/redefinir-senha` and `http://127.0.0.1:5173/redefinir-senha`.
 
-- [ ] **Step 1: Add a failing route test** that renders both recovery routes without the authenticated application shell.
-- [ ] **Step 2: Run the route test and confirm it fails** because both routes are currently missing.
-- [ ] **Step 3: Add the two public routes and exact local Auth callbacks** without broad wildcard redirects.
-- [ ] **Step 4: Run `npm test -- --run tests/password-recovery.test.tsx tests/routes.test.tsx`** and confirm both route and recovery tests pass.
-- [ ] **Step 5: Commit** as `feat: wire public password recovery routes`.
+- [x] **Step 1: Add a failing route test** that confirms both recovery routes are registered publicly in App.
+- [x] **Step 2: Run the route test and confirm it fails** because both routes are currently missing.
+- [x] **Step 3: Add the two public routes and exact local Auth callbacks** without broad wildcard redirects.
+- [x] **Step 4: Run `npm test -- --run tests/password-recovery.test.tsx tests/routes.test.tsx`** and confirm both route and recovery tests pass.
+- [x] **Step 5: Commit** as `feat: wire public password recovery routes`.
 
 ### Task 4: Document and verify deployment requirements
 

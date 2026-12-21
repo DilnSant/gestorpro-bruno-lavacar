@@ -21,6 +21,8 @@ import Commissions from './pages/Commissions';
 import MonthlyClosing from './pages/MonthlyClosing';
 import Financial from './pages/Financial';
 import AcceptInvite from './pages/AcceptInvite';
+import RequestPasswordReset from './pages/RequestPasswordReset';
+import ResetPassword from './pages/ResetPassword';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -61,6 +63,8 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/recuperar-senha" element={<RequestPasswordReset />} />
+      <Route path="/redefinir-senha" element={<ResetPassword />} />
       <Route path="/aceitar-convite" element={<AcceptInvite />} />
       <Route path="/setup" element={<SetupRedirect />} />
 
