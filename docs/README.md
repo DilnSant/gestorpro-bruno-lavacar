@@ -37,6 +37,13 @@ cadastrar a senha inicial. O Site URL e os três redirects locais/produção for
 configurados em Auth no Supabase. O template customizado com `TokenHash` segue
 pendente porque o projeto Free não permite editar templates sem configurar SMTP;
 até aplicar o template, o email padrão pode continuar vulnerável a scanners.
+O template versionado local já contém o assunto e a mensagem em português do
+Brasil, com codificação UTF-8 e o fluxo seguro com `TokenHash`. Após salvar a
+senha de convite, a tela leva ao login com o e-mail recebido do usuário
+convidado, sem reaproveitar a sessão do administrador nem o autofill salvo para
+o administrador. A página de senha usa o cartão escuro do padrão visual do app.
+O template hospedado ainda depende de SMTP próprio ou habilitação de edição no
+Supabase; por isso, a tradução local ainda não muda os e-mails de produção.
 O login agora oferece “Esqueci minha senha”, com solicitação neutra e rotas
 públicas `/recuperar-senha` e `/redefinir-senha`. A troca exige uma sessão de
 recuperação válida, senha de pelo menos oito caracteres e confirmação; depois

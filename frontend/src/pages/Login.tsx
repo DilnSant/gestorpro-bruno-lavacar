@@ -4,7 +4,6 @@ import { useCompany } from '../context/CompanyContext';
 import { Lock, Mail } from 'lucide-react';
 
 const Login = () => {
-  const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState('');
   const [processando, setProcessando] = useState(false);
@@ -12,7 +11,10 @@ const Login = () => {
   const { login, authError } = useCompany();
   const navigate = useNavigate();
   const location = useLocation();
-  const passwordReset = (location.state as { passwordReset?: boolean } | null)?.passwordReset;
+  const locationState = location.state as { passwordReset?: boolean; inviteEmail?: string } | null;
+  const inviteEmail = locationState?.inviteEmail;
+  const [email, setEmail] = useState(inviteEmail ?? '');
+  const passwordReset = locationState?.passwordReset;
 
   const enviar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +63,7 @@ const Login = () => {
           </div>
         )}
 
-        <form onSubmit={enviar} className="space-y-4">
+        <form onSubmit={enviar} autoComplete={inviteEmail ? 'off' : 'on'} className="space-y-4">
           <div>
             <label htmlFor="email" className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
               E-mail
@@ -70,11 +72,12 @@ const Login = () => {
               <Mail size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 id="email"
+                name={inviteEmail ? 'invited-email' : 'email'}
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="equipe@brunolavacar.com.br"
-                autoComplete="email"
+                autoComplete={inviteEmail ? 'off' : 'email'}
                 required
                 className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-neutral-950 border border-neutral-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
               />

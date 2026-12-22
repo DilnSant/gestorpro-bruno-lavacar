@@ -61,7 +61,10 @@ port `5173` (on `127.0.0.1`; `localhost` should also be supported).
    renders an explicit “Aceitar convite” action; only that user action calls
    `supabase.auth.verifyOtp({ token_hash, type: 'invite' })`. On success, show
    an initial-password form, call `supabase.auth.updateUser`, clear the token
-   from the address bar, then send the person to the authenticated app.
+   from the address bar, end the local invite session, and send the person to
+   login with the invited user's email from the verified Auth user/session.
+   Disable browser autofill for that transition so the administrator's saved
+   email is not inserted into the invited user's login form.
 6. Show distinct, Portuguese error states for an expired/used token, a malformed
    link, and a verification/network failure. An expired or used token must tell
    the person to request a new invitation from their administrator; do not
@@ -117,7 +120,7 @@ company profile provisioning transaction; pushing all local Supabase config.
 - Loading an invitation URL without clicking its acceptance action does not
   consume the token.
 - A valid invitation can be accepted once and the invited user can set an
-  initial password and reach the app.
+  initial password and reach login with the invited user's e-mail prefilled.
 - Expired, already-used, malformed, and network-failed links show safe,
   actionable Portuguese messages without exposing token material.
 - Automated tests cover the above behavior and existing invitation authorization

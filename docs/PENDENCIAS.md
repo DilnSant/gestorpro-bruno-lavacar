@@ -1,6 +1,6 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2026-12-21
+Atualizado em: 2026-12-22
 
 Este checklist acompanha a especificação
 [2026-08-28-supabase-auth-data-migration-design.md](./superpowers/specs/2026-08-28-supabase-auth-data-migration-design.md)
@@ -41,13 +41,16 @@ Os estados só devem ser avançados com validação registrada.
 - [x] Corrigir Auth Site URL e Redirect URLs no Supabase de produção para
   `https://gestorpro-green.vercel.app` e os callbacks locais `:5173`.
 - [ ] Configurar SMTP próprio ou habilitar edição de templates no plano; então
-  aplicar `supabase/templates/invite.html` ao template **Invite user**. O painel
-  Free atual bloqueia edição sem SMTP. Sem esse template com `TokenHash`, o link
-  Supabase padrão ainda pode ser consumido por scanners antes do convidado.
+  aplicar o assunto e `supabase/templates/invite.html` em português do Brasil
+  ao template **Invite user**. O painel Free atual bloqueia edição sem SMTP.
+  O arquivo local usa `TokenHash`, então o link no template hospedado deve
+  manter essa variável para evitar consumo por scanners.
 - [x] Publicar o frontend com a rota nova; o callback de produção retorna HTTP
   200 e exibe a tela `Acesso à equipe`.
 - [ ] Executar um convite real novo em produção, incluindo aceite e definição
-  de senha, depois de configurar o template seguro com `TokenHash`.
+  de senha, depois de configurar o template seguro com `TokenHash` e texto
+  pt-BR. Confirmar também que o e-mail do convidado preenche o login e autentica
+  a conta convidada.
 
 Consulte [BACKLOG.md](../BACKLOG.md) para justificativas e o estado histórico dos
 itens. A migração atual não deve apagar nem reatribuir dados históricos sem plano
@@ -85,6 +88,21 @@ e backup verificado.
   janela de desligamento do Express antes de produção.
 
 ## Última execução registrada
+
+- Convite da equipe (2026-12-22): o template local agora define assunto e corpo
+  em pt-BR com UTF-8; o cartão de criação de senha usa o fundo escuro do app.
+  A página obtém o e-mail do convidado da resposta verificada de `verifyOtp` ou
+  da sessão Supabase, encerra a sessão local após salvar a senha e leva ao login
+  preenchendo esse e-mail; o autocomplete de login fica desligado nessa
+  transição. Testes focados de convite, tema, template e autenticação passaram
+  (8/8); a suíte completa passou (28 arquivos/120 testes), TypeScript e build
+  passaram. Lint passou com cinco avisos existentes; o build manteve o aviso de
+  chunk acima de 500 kB. O dashboard de produção foi consultado: o template
+  **Invite user** ainda mostra assunto/corpo padrão em inglês, com edição e
+  botão de salvamento desabilitados; o painel pede SMTP customizado. Nenhuma
+  configuração de produção foi alterada. O CLI Supabase não está instalado. O
+  e-mail real continua dependente de SMTP próprio ou da habilitação de edição;
+  o teste de ponta a ponta precisa de um convite novo em produção.
 
 - Recuperação de senha (2026-12-21): adicionados o link “Esqueci minha senha”
   na tela de login, páginas públicas de solicitação e redefinição, validação da

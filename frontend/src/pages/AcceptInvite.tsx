@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 
-type InviteStep = 'ready' | 'password' | 'done';
+type InviteStep = 'ready' | 'password';
 
 function inviteErrorMessage(code: string | null) {
   if (code === 'otp_expired' || code === 'access_denied') {
@@ -20,6 +20,7 @@ export default function AcceptInvite() {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
+  const [inviteEmail, setInviteEmail] = useState('');
   const [verificationAttempted, setVerificationAttempted] = useState(false);
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const tokenHash = params.get('token_hash');
@@ -45,6 +46,7 @@ export default function AcceptInvite() {
           setError('Não foi possível confirmar a sessão deste convite. Peça ao administrador para enviar um novo convite.');
           return;
         }
+        setInviteEmail(data.session.user.email ?? '');
         setStep('password');
       } catch {
         if (!active) return;
@@ -65,7 +67,7 @@ export default function AcceptInvite() {
     setProcessing(true);
     setError(null);
     try {
-      const { error: verifyError } = await supabase.auth.verifyOtp({
+      const { data, error: verifyError } = await supabase.auth.verifyOtp({
         token_hash: tokenHash,
         type: 'invite',
       });
@@ -74,6 +76,7 @@ export default function AcceptInvite() {
         setError(inviteErrorMessage(verifyError.code ?? null) ?? 'Não foi possível validar o convite. Verifique sua conexão ou peça um novo convite ao administrador.');
         return;
       }
+      setInviteEmail(data.user?.email ?? '');
       setStep('password');
     } catch {
       clearInviteUrl();
@@ -98,20 +101,32 @@ export default function AcceptInvite() {
     try {
       const { error: updateError } = await supabase.auth.updateUser({ password });
       if (updateError) throw updateError;
-      setStep('done');
       clearInviteUrl();
     } catch {
       setError('Não foi possível salvar a senha. Confira sua conexão e tente novamente.');
+      setProcessing(false);
+      return;
+    }
+
+    try {
+      const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
+      if (signOutError) {
+        setError('A senha foi salva, mas não foi possível encerrar a sessão do convite. Atualize a página antes de entrar.');
+        return;
+      }
+      navigate('/login', { replace: true, state: { inviteEmail } });
+    } catch {
+      setError('A senha foi salva, mas não foi possível encerrar a sessão do convite. Atualize a página antes de entrar.');
     } finally {
       setProcessing(false);
     }
   };
 
   return (
-    <main className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-      <section className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-8 shadow-xl">
+    <main className="min-h-screen bg-neutral-950 flex items-center justify-center p-6">
+      <section className="w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-8 shadow-2xl">
         <img src="/images/logo-menor.png" alt="Bruno Lava Car" className="mx-auto mb-5 h-20 w-20 object-contain" />
-        <h1 className="text-center text-2xl font-bold text-slate-900">Acesso à equipe</h1>
+        <h1 className="text-center text-2xl font-bold text-white">Acesso à equipe</h1>
 
         {(error || linkError) && (
           <p role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
@@ -134,26 +149,19 @@ export default function AcceptInvite() {
 
         {step === 'password' && (
           <form onSubmit={savePassword} className="mt-6 space-y-4">
-            <p className="text-center text-slate-600">Convite validado. Crie uma senha para acessar o sistema.</p>
-            <label className="block text-sm font-medium text-slate-700" htmlFor="invite-password">Nova senha
-              <input id="invite-password" aria-label="Nova senha" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <p className="text-center text-slate-300">Convite validado. Crie uma senha para acessar o sistema.</p>
+            <label className="block text-sm font-medium text-slate-300" htmlFor="invite-password">Nova senha
+              <input id="invite-password" aria-label="Nova senha" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-white focus:border-emerald-500 focus:outline-none" />
             </label>
-            <label className="block text-sm font-medium text-slate-700" htmlFor="invite-password-confirm">Confirme a senha
-              <input id="invite-password-confirm" aria-label="Confirme a senha" type="password" autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2" />
+            <label className="block text-sm font-medium text-slate-300" htmlFor="invite-password-confirm">Confirme a senha
+              <input id="invite-password-confirm" aria-label="Confirme a senha" type="password" autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-white focus:border-emerald-500 focus:outline-none" />
             </label>
             <button type="submit" disabled={processing} className="w-full rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-60">
-              {processing ? 'Salvando…' : 'Salvar senha e entrar'}
+              {processing ? 'Salvando…' : 'Salvar senha e ir para o login'}
             </button>
           </form>
         )}
 
-        {step === 'done' && (
-          <div className="mt-6 text-center">
-            <p className="mb-5 text-emerald-700">Convite aceito e senha cadastrada.</p>
-            <button type="button" onClick={() => navigate('/dashboard', { replace: true })} className="rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white">Acessar o sistema</button>
-            <p className="mt-3 text-sm"><Link to="/login" className="text-emerald-700 underline">Ir para o login</Link></p>
-          </div>
-        )}
       </section>
     </main>
   );
