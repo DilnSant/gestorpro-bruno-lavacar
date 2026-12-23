@@ -143,9 +143,18 @@ e backup verificado.
   foram confirmados no PostgreSQL. As funções `invite-admin` e
   `platform-directory` foram publicadas e aparecem `ACTIVE`, versão 1, com
   `verify_jwt=true`; os nomes dos segredos runtime esperados estão presentes.
+  O perfil principal foi confirmado como `platform_admin`, sem empresa, e seu
+  nome de exibição foi corrigido para “Dilney Santos” conforme o cabeçalho pedido.
   O CLI foi executado via `npm exec` (v3.8.0) com bundling por API, sem iniciar
   Docker. O teste de convite/admin autenticado e o smoke test entre duas
   empresas ainda não foram executados.
+- Revalidação do console (2026-12-23): Vercel serviu HTTP 200 e o bundle de
+  produção contém a identidade do console e `platform-directory`. A rota
+  `/admin` sem sessão autenticada redireciona para `/login`, conforme esperado.
+  A suíte frontend passou (30 arquivos/131 testes), os testes de handlers e
+  contratos SQL passaram (13/13), TypeScript e build passaram. Lint terminou sem
+  erros e conservou cinco avisos React; o build mantém o aviso de bundle acima
+  de 500 kB. A inspeção visual autenticada e o convite real seguem pendentes.
 
 - Convite da equipe (2026-12-22): o template local agora define assunto e corpo
   em pt-BR com UTF-8; o cartão de criação de senha usa o fundo escuro do app.

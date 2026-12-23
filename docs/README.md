@@ -41,7 +41,8 @@ O caminho `/admin` passou a usar um console global independente, com navegação
 própria, cadastro/listagem/edição de empresas, situação operacional, arquivamento
 sem apagar dados e páginas de administradores/convites. A operação empresarial
 usa um layout separado e carrega a identidade da empresa escolhida; a identidade
-e o papel `platform_admin` permanecem no perfil autenticado. A migration local
+e o papel `platform_admin` permanecem no perfil autenticado. O perfil principal
+em produção exibe “Dilney Santos” e não está vinculado a uma empresa. A migration local
 adiciona razão/nome fantasia, estado e arquivamento, e faz o helper RLS bloquear
 empresas que não estejam ativas. A migration de ciclo de vida foi aplicada em
 produção, com colunas, trigger, índice de CNPJ normalizado e registro de histórico
