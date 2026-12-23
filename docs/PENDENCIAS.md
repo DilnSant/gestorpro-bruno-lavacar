@@ -65,8 +65,10 @@ Os estados só devem ser avançados com validação registrada.
 - [x] Rejeitar e-mail já usado quando Auth retorna `email_exists` ou
   `user_already_exists`; o Auth mantém a unicidade de e-mail e impede criar uma
   segunda identidade confirmada.
-- [ ] Publicar `invite-admin` no projeto Supabase, executar convite/aceite real
-  em cada ambiente e confirmar o perfil `company_admin` em produção.
+- [x] Publicar `invite-admin` no projeto Supabase de produção com verificação
+  JWT habilitada.
+- [ ] Executar convite/aceite real e confirmar o perfil `company_admin`; SMTP e
+  template hospedado em pt-BR ainda são pendências externas.
 - [ ] O template pt-BR versionado existe, mas o template hospedado segue
   dependente de SMTP customizado ou habilitação de edição no plano Supabase.
 
@@ -84,10 +86,14 @@ Os estados só devem ser avançados com validação registrada.
   empresa desativada ou arquivada perde acesso aos dados operacionais via
   `private.current_company_id`; trigger impede que `company_admin` altere status
   ou arquivamento. Exclusão preserva os dados de negócio.
-- [ ] Aplicar a migration `20261222230000_platform_company_lifecycle.sql` em
-  staging e produção após backup e validar a política RLS em PostgreSQL real.
-- [ ] Publicar as Edge Functions `invite-admin` e `platform-directory`, validar
-  os segredos/runtime, e confirmar o callback e e-mail em cada ambiente.
+- [x] Aplicar `20261222230000_platform_company_lifecycle.sql` em produção e
+  confirmar histórico, colunas, trigger de proteção, índice único normalizado e
+  zero colisões de CNPJ no PostgreSQL remoto.
+- [x] Publicar `invite-admin` e `platform-directory` em produção, verificar que
+  ambas estão `ACTIVE`, com `verify_jwt=true`, e confirmar a presença dos nomes
+  dos segredos runtime necessários sem ler/expor seus valores.
+- [ ] Confirmar callback e entrega do e-mail com convite autenticado; o template
+  de convite hospedado ainda depende de SMTP/acesso de edição.
 - [ ] Fazer smoke test real com o administrador principal, segunda empresa e
   administrador convidado. Os testes locais não substituem essa confirmação.
 
@@ -127,6 +133,19 @@ e backup verificado.
   janela de desligamento do Express antes de produção.
 
 ## Última execução registrada
+
+- Publicação do console da plataforma (2026-12-23): migration
+  `20261222230000_platform_company_lifecycle.sql` aplicada ao projeto de produção
+  `xnjtjnundjrginwqmaxa`. Antes da aplicação, o dry-run listou somente essa
+  migration e uma consulta read-only encontrou zero CNPJs duplicados após
+  normalização. Depois, o histórico remoto, as quatro colunas de ciclo de vida,
+  o trigger, o índice `company_cnpj_digits_unique` e o registro da migration
+  foram confirmados no PostgreSQL. As funções `invite-admin` e
+  `platform-directory` foram publicadas e aparecem `ACTIVE`, versão 1, com
+  `verify_jwt=true`; os nomes dos segredos runtime esperados estão presentes.
+  O CLI foi executado via `npm exec` (v3.8.0) com bundling por API, sem iniciar
+  Docker. O teste de convite/admin autenticado e o smoke test entre duas
+  empresas ainda não foram executados.
 
 - Convite da equipe (2026-12-22): o template local agora define assunto e corpo
   em pt-BR com UTF-8; o cartão de criação de senha usa o fundo escuro do app.

@@ -31,20 +31,23 @@ somente como legado até a migração de dados e o rollback seguro serem validad
 As Edge Functions `upload-file` e `invite-staff` já estão publicadas no projeto
 Supabase de produção. O preflight CORS e a inicialização do runtime foram
 verificados; falta repetir upload e convite pelo app com uma sessão autenticada.
-Foi implementada localmente a função `invite-admin`: somente um perfil
+Foi implementada e publicada a função `invite-admin`: somente um perfil
 `platform_admin` autenticado pode convidar um administrador para uma empresa
 existente. O servidor define o perfil como `company_admin` e vincula o `company_id`
 selecionado; o cliente não pode escolher papel nem conceder privilégios de
-desenvolvedor. A publicação da função e o convite real ainda não foram feitos.
+desenvolvedor. A função foi confirmada ativa no projeto de produção com
+verificação JWT habilitada; falta validar um convite real autenticado.
 O caminho `/admin` passou a usar um console global independente, com navegação
 própria, cadastro/listagem/edição de empresas, situação operacional, arquivamento
 sem apagar dados e páginas de administradores/convites. A operação empresarial
 usa um layout separado e carrega a identidade da empresa escolhida; a identidade
 e o papel `platform_admin` permanecem no perfil autenticado. A migration local
 adiciona razão/nome fantasia, estado e arquivamento, e faz o helper RLS bloquear
-empresas que não estejam ativas. A unicidade do CNPJ é validada após retirar a
-pontuação, também no banco; a migration exige revisão caso encontre registros
-legados que colidam nessa normalização.
+empresas que não estejam ativas. A migration de ciclo de vida foi aplicada em
+produção, com colunas, trigger, índice de CNPJ normalizado e registro de histórico
+confirmados. `platform-directory` também foi publicada com verificação JWT
+habilitada. O smoke test autenticado de cadastro, convite, acesso empresarial e
+isolamento entre empresas ainda está pendente.
 O fluxo de convite agora gera callback validado por ambiente e tem a rota
 `/aceitar-convite`, que exige ação explícita antes de consumir o token e permite
 cadastrar a senha inicial. O Site URL e os três redirects locais/produção foram
