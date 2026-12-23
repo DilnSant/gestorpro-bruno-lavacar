@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { Eye, EyeOff } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 type InviteStep = 'ready' | 'password';
@@ -21,6 +22,9 @@ export default function AcceptInvite() {
   const [error, setError] = useState<string | null>(null);
   const [processing, setProcessing] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteName, setInviteName] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
   const [verificationAttempted, setVerificationAttempted] = useState(false);
   const params = useMemo(() => new URLSearchParams(location.search), [location.search]);
   const tokenHash = params.get('token_hash');
@@ -47,6 +51,7 @@ export default function AcceptInvite() {
           return;
         }
         setInviteEmail(data.session.user.email ?? '');
+        setInviteName(typeof data.session.user.user_metadata?.display_name === 'string' ? data.session.user.user_metadata.display_name : '');
         setStep('password');
       } catch {
         if (!active) return;
@@ -77,6 +82,7 @@ export default function AcceptInvite() {
         return;
       }
       setInviteEmail(data.user?.email ?? '');
+      setInviteName(typeof data.user?.user_metadata?.display_name === 'string' ? data.user.user_metadata.display_name : '');
       setStep('password');
     } catch {
       clearInviteUrl();
@@ -150,11 +156,15 @@ export default function AcceptInvite() {
         {step === 'password' && (
           <form onSubmit={savePassword} className="mt-6 space-y-4">
             <p className="text-center text-slate-300">Convite validado. Crie uma senha para acessar o sistema.</p>
+            {(inviteName || inviteEmail) && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {inviteName && <label className="block text-xs font-medium text-slate-400">Nome<input aria-label="Nome do convidado" readOnly value={inviteName} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-slate-200" /></label>}
+              {inviteEmail && <label className="block text-xs font-medium text-slate-400">E-mail<input aria-label="E-mail do convidado" readOnly value={inviteEmail} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-sm text-slate-200" /></label>}
+            </div>}
             <label className="block text-sm font-medium text-slate-300" htmlFor="invite-password">Nova senha
-              <input id="invite-password" aria-label="Nova senha" type="password" autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-white focus:border-emerald-500 focus:outline-none" />
+              <span className="relative mt-1 block"><input id="invite-password" aria-label="Nova senha" type={showPassword ? 'text' : 'password'} autoComplete="new-password" minLength={8} required value={password} onChange={(event) => setPassword(event.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 pr-11 text-white focus:border-emerald-500 focus:outline-none" /><button type="button" aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'} onClick={() => setShowPassword((visible) => !visible)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-slate-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></span>
             </label>
             <label className="block text-sm font-medium text-slate-300" htmlFor="invite-password-confirm">Confirme a senha
-              <input id="invite-password-confirm" aria-label="Confirme a senha" type="password" autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="mt-1 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 text-white focus:border-emerald-500 focus:outline-none" />
+              <span className="relative mt-1 block"><input id="invite-password-confirm" aria-label="Confirme a senha" type={showConfirmation ? 'text' : 'password'} autoComplete="new-password" minLength={8} required value={confirmation} onChange={(event) => setConfirmation(event.target.value)} className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2 pr-11 text-white focus:border-emerald-500 focus:outline-none" /><button type="button" aria-label={showConfirmation ? 'Ocultar senha' : 'Mostrar senha'} onClick={() => setShowConfirmation((visible) => !visible)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-slate-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">{showConfirmation ? <EyeOff size={17} /> : <Eye size={17} />}</button></span>
             </label>
             <button type="submit" disabled={processing} className="w-full rounded-lg bg-emerald-600 px-5 py-3 font-semibold text-white disabled:opacity-60">
               {processing ? 'Salvando…' : 'Salvar senha e ir para o login'}

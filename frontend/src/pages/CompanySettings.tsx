@@ -95,6 +95,8 @@ const CompanySettings = () => {
     const form = new FormData(e.currentTarget);
     salvar.mutate({
       name: String(form.get('name') ?? ''),
+      trade_name: formText(form.get('trade_name')),
+      legal_name: formText(form.get('legal_name')),
       slogan: formText(form.get('slogan')),
       phone: formText(form.get('phone')),
       email: formText(form.get('email')),
@@ -129,6 +131,16 @@ const CompanySettings = () => {
             <div className="field">
               <label htmlFor="slogan">Slogan</label>
               <input id="slogan" name="slogan" defaultValue={empresa?.slogan ?? 'Estética Automotiva'} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="trade_name">Nome fantasia</label>
+              <input id="trade_name" name="trade_name" defaultValue={empresa?.trade_name ?? ''} />
+            </div>
+
+            <div className="field">
+              <label htmlFor="legal_name">Razão social</label>
+              <input id="legal_name" name="legal_name" defaultValue={empresa?.legal_name ?? ''} />
             </div>
 
             <div className="field">

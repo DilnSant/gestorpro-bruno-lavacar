@@ -31,6 +31,20 @@ somente como legado até a migração de dados e o rollback seguro serem validad
 As Edge Functions `upload-file` e `invite-staff` já estão publicadas no projeto
 Supabase de produção. O preflight CORS e a inicialização do runtime foram
 verificados; falta repetir upload e convite pelo app com uma sessão autenticada.
+Foi implementada localmente a função `invite-admin`: somente um perfil
+`platform_admin` autenticado pode convidar um administrador para uma empresa
+existente. O servidor define o perfil como `company_admin` e vincula o `company_id`
+selecionado; o cliente não pode escolher papel nem conceder privilégios de
+desenvolvedor. A publicação da função e o convite real ainda não foram feitos.
+O caminho `/admin` passou a usar um console global independente, com navegação
+própria, cadastro/listagem/edição de empresas, situação operacional, arquivamento
+sem apagar dados e páginas de administradores/convites. A operação empresarial
+usa um layout separado e carrega a identidade da empresa escolhida; a identidade
+e o papel `platform_admin` permanecem no perfil autenticado. A migration local
+adiciona razão/nome fantasia, estado e arquivamento, e faz o helper RLS bloquear
+empresas que não estejam ativas. A unicidade do CNPJ é validada após retirar a
+pontuação, também no banco; a migration exige revisão caso encontre registros
+legados que colidam nessa normalização.
 O fluxo de convite agora gera callback validado por ambiente e tem a rota
 `/aceitar-convite`, que exige ação explícita antes de consumir o token e permite
 cadastrar a senha inicial. O Site URL e os três redirects locais/produção foram
@@ -47,7 +61,8 @@ Supabase; por isso, a tradução local ainda não muda os e-mails de produção.
 O login agora oferece “Esqueci minha senha”, com solicitação neutra e rotas
 públicas `/recuperar-senha` e `/redefinir-senha`. A troca exige uma sessão de
 recuperação válida, senha de pelo menos oito caracteres e confirmação; depois
-encerra a sessão local e retorna ao login. Os redirects locais estão no
+encerra a sessão local e retorna ao login. Login, aceite de convite e redefinição
+permitem mostrar/ocultar os campos de senha. Os redirects locais estão no
 `supabase/config.jsonc`. Antes de enviar um link real, confirme em Supabase Auth
 URL Configuration a URL exata
 `https://gestorpro-green.vercel.app/redefinir-senha`; a sessão de dashboard

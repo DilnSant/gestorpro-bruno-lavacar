@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Outlet, Link, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { useCompany } from '../context/CompanyContext';
 import {
   LayoutDashboard,
@@ -20,6 +21,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
+import { getCompany } from '../lib/services/company';
 
 const MENU = [
   { path: '/dashboard', label: 'Painel', icon: LayoutDashboard },
@@ -49,6 +51,16 @@ const Layout = () => {
   const [colapsado, setColapsado] = useState(false);
   const [saindo, setSaindo] = useState(false);
   const [erroLogout, setErroLogout] = useState('');
+
+  const companyId = user?.role === 'platform_admin' ? selectedCompanyId : user?.company_id;
+  const needsCompanyFetch = Boolean(companyId);
+  const { data: activeCompany } = useQuery({
+    queryKey: ['company', companyId],
+    queryFn: () => getCompany({ targetCompanyId: companyId }),
+    enabled: needsCompanyFetch,
+  });
+  const companyName = activeCompany?.name ?? user?.company?.name ?? 'Empresa';
+  const companyLogo = activeCompany?.logo_view_url ?? activeCompany?.logo_url ?? user?.company?.logo_url;
 
   useEffect(() => setMenuAberto(false), [location.pathname]);
 
@@ -86,17 +98,11 @@ const Layout = () => {
       <aside className={`sidebar ${menuAberto ? 'open' : ''} ${colapsado ? 'collapsed' : ''}`}>
         <div className="sidebar-header">
           <div className="flex items-center gap-2 min-w-0">
-            <img
-              src="/images/logo-menor.png"
-              alt="Bruno Lava Car"
-              className="w-[72px] h-[72px] object-contain shrink-0"
-            />
+            {companyLogo ? <img src={companyLogo} alt={`Logo de ${companyName}`} className="w-[72px] h-[72px] object-contain shrink-0" /> : <span className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-xl bg-emerald-900 text-emerald-300"><Building2 size={25} /></span>}
             {!colapsado && (
               <div className="min-w-0">
-                <h2 className="truncate font-extrabold text-sm tracking-tight text-white">
-                  Bruno <span className="text-amber-400">Lava Car</span>
-                </h2>
-                <p className="company-badge truncate">Estética Automotiva</p>
+                <h2 className="truncate font-extrabold text-sm tracking-tight text-white">{companyName}</h2>
+                <p className="company-badge truncate">{activeCompany?.slogan ?? user?.company?.slogan ?? 'Ambiente da empresa'}</p>
               </div>
             )}
           </div>
@@ -140,6 +146,7 @@ const Layout = () => {
           {user?.role === 'platform_admin' && (
             <Link
               to="/admin"
+              onClick={() => selectCompanyForPlatformAdmin(null)}
               title={colapsado ? 'Painel Admin' : undefined}
               className={`nav-item ${location.pathname === '/admin' ? 'active' : ''}`}
             >
@@ -173,14 +180,8 @@ const Layout = () => {
             >
               {menuAberto ? <X size={22} /> : <Menu size={22} />}
             </button>
-            <img
-              src="/images/logo-menor.png"
-              alt="Bruno Lava Car"
-              className="w-8 h-8 object-contain rounded"
-            />
-            <span className="font-bold text-sm">
-              Bruno <span className="text-amber-400">Lava Car</span>
-            </span>
+            {companyLogo ? <img src={companyLogo} alt={`Logo de ${companyName}`} className="w-8 h-8 object-contain rounded" /> : <Building2 size={23} className="text-emerald-400" />}
+            <span className="font-bold text-sm">{companyName}</span>
           </div>
           <div className="user-info text-sm font-medium flex items-center gap-2">
             <span className="inline-block w-2 h-2 rounded-full bg-emerald-500" />
@@ -193,11 +194,11 @@ const Layout = () => {
           {selectedCompanyId && user?.role === 'platform_admin' && (
             <div className="impersonation-banner">
               <span>
-                Filtro da plataforma para a empresa <strong>{selectedCompanyId}</strong>. A
-                autorização continua sendo validada pelo Supabase.
+                Você está acompanhando <strong>{companyName}</strong> como Administrador Principal.
+                As permissões do desenvolvedor e as regras do Supabase continuam ativas.
               </span>
               <button className="btn-secondary" onClick={voltarAoAdmin} disabled={saindo}>
-                {saindo ? 'Voltando…' : 'Voltar ao admin'}
+                {saindo ? 'Voltando…' : 'Voltar ao Painel da Plataforma'}
               </button>
             </div>
           )}

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { CompanyProvider, useCompany } from './context/CompanyContext';
 import Layout from './components/Layout';
+import PlatformLayout from './components/PlatformLayout';
 import { RoleGuard } from './components/RoleGuard';
 import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
@@ -15,6 +16,10 @@ import QuoteForm from './pages/QuoteForm';
 import Notes from './pages/Notes';
 import CompanySettings from './pages/CompanySettings';
 import AdminPanel from './pages/AdminPanel';
+import PlatformOverview from './pages/PlatformOverview';
+import AdminCompanyForm from './pages/AdminCompanyForm';
+import PlatformUsers from './pages/PlatformUsers';
+import PlatformSettings from './pages/PlatformSettings';
 import ServicesInventory from './pages/ServicesInventory';
 import TeamMembers from './pages/TeamMembers';
 import Commissions from './pages/Commissions';
@@ -72,11 +77,17 @@ function AppRoutes() {
         path="/admin"
         element={
           <RoleGuard allowedRoles={['platform_admin']}>
-            <Layout />
+            <PlatformLayout />
           </RoleGuard>
         }
       >
-        <Route index element={<AdminPanel />} />
+        <Route index element={<PlatformOverview />} />
+        <Route path="empresas" element={<AdminPanel />} />
+        <Route path="empresas/nova" element={<AdminCompanyForm />} />
+        <Route path="empresas/:companyId/editar" element={<AdminCompanyForm />} />
+        <Route path="administradores" element={<PlatformUsers />} />
+        <Route path="convites" element={<PlatformUsers invitationsOnly />} />
+        <Route path="configuracoes" element={<PlatformSettings />} />
       </Route>
 
       <Route path="/" element={<PrivateRoute><Layout /></PrivateRoute>}>

@@ -17,7 +17,7 @@ const mocks = vi.hoisted(() => ({
     role: 'platform_admin' | 'company_admin' | 'staff';
     company_id: string | null;
   } | null,
-  company: null as { id: string; name: string; primary_color: string } | null,
+  company: null as { id: string; name: string; primary_color: string; status: 'active' | 'inactive' | 'pending'; deleted_at: string | null } | null,
 }));
 
 vi.mock('../src/lib/supabase', () => ({
@@ -163,5 +163,15 @@ describe('CompanyContext com Supabase Auth', () => {
 
     expect(screen.getByTestId('selected-company')).toHaveTextContent('company-2');
     expect(screen.getByTestId('identity')).toHaveTextContent('auth-user-1:platform_admin:none');
+  });
+
+  it('blocks_company_admin_session_when_the_company_is_inactive', async () => {
+    mocks.profile = { id: authUser.id, display_name: 'Ana', role: 'company_admin', company_id: 'company-1' };
+    mocks.company = { id: 'company-1', name: 'Oficina Um', primary_color: '#22C55E', status: 'inactive', deleted_at: null };
+    mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    renderContext();
+
+    await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'));
+    expect(screen.getByTestId('auth-error')).toHaveTextContent(/empresa está pendente, inativa ou arquivada/i);
   });
 });

@@ -50,12 +50,14 @@ describe('aceitação de convite', () => {
   });
 
   it('verifies_on_click_sets_the_initial_password_and_continues', async () => {
-    auth.verifyOtp.mockResolvedValue({ data: { user: { id: 'staff-1', email: 'membro@example.com' } }, error: null });
+    auth.verifyOtp.mockResolvedValue({ data: { user: { id: 'staff-1', email: 'membro@example.com', user_metadata: { display_name: 'Ana Silva' } } }, error: null });
     auth.updateUser.mockResolvedValue({ data: { user: { id: 'staff-1' } }, error: null });
     renderInvite('/aceitar-convite?token_hash=one-time-token&type=invite');
 
     fireEvent.click(screen.getByRole('button', { name: 'Aceitar convite' }));
     expect(await screen.findByLabelText('Nova senha')).toBeInTheDocument();
+    expect(screen.getByLabelText('Nome do convidado')).toHaveValue('Ana Silva');
+    expect(screen.getByLabelText('E-mail do convidado')).toHaveValue('membro@example.com');
     fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'senha-segura-123' } });
     fireEvent.change(screen.getByLabelText('Confirme a senha'), { target: { value: 'senha-segura-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar senha e ir para o login' }));
@@ -88,12 +90,25 @@ describe('aceitação de convite', () => {
   });
 
   it('renders_the_password_creation_card_with_the_app_dark_surface', async () => {
-    auth.verifyOtp.mockResolvedValue({ data: { user: { id: 'staff-1', email: 'membro@example.com' } }, error: null });
+    auth.verifyOtp.mockResolvedValue({ data: { user: { id: 'staff-1', email: 'membro@example.com', user_metadata: { display_name: 'Ana Silva' } } }, error: null });
     renderInvite('/aceitar-convite?token_hash=one-time-token&type=invite');
     fireEvent.click(screen.getByRole('button', { name: 'Aceitar convite' }));
 
     const passwordField = await screen.findByLabelText('Nova senha');
     expect(passwordField.closest('section')).toHaveClass('bg-neutral-900');
+  });
+
+  it('allows revealing and hiding both invitation password fields', async () => {
+    auth.verifyOtp.mockResolvedValue({ data: { user: { id: 'staff-1', email: 'membro@example.com' } }, error: null });
+    renderInvite('/aceitar-convite?token_hash=one-time-token&type=invite');
+    fireEvent.click(screen.getByRole('button', { name: 'Aceitar convite' }));
+    const password = await screen.findByLabelText('Nova senha');
+    const confirmation = screen.getByLabelText('Confirme a senha');
+    expect(password).toHaveAttribute('type', 'password');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mostrar senha' })[0]);
+    expect(password).toHaveAttribute('type', 'text');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mostrar senha' })[0]);
+    expect(confirmation).toHaveAttribute('type', 'text');
   });
 
   it('reports_when_password_was_saved_but_the_local_invite_session_could_not_close', async () => {

@@ -43,6 +43,10 @@ export type Database = {
         {
           id: string;
           name: string;
+          trade_name: string | null;
+          legal_name: string | null;
+          status: 'active' | 'inactive' | 'pending';
+          deleted_at: string | null;
           logo_storage_key: string | null;
           logo_url: string | null;
           primary_color: string;
@@ -62,6 +66,10 @@ export type Database = {
         {
           id?: string;
           name: string;
+          trade_name?: string | null;
+          legal_name?: string | null;
+          status?: 'active' | 'inactive' | 'pending';
+          deleted_at?: string | null;
           logo_storage_key?: string | null;
           logo_url?: string | null;
           primary_color?: string;

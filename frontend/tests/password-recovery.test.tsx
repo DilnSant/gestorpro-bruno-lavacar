@@ -114,6 +114,15 @@ describe('solicitação de recuperação de senha', () => {
       'href',
       '/recuperar-senha',
     );
+    expect(screen.getByLabelText('Senha')).toHaveAttribute('type', 'password');
+  });
+
+  it('allows revealing and hiding the login password', async () => {
+    render(<MemoryRouter><Login /></MemoryRouter>);
+    await userEvent.click(screen.getByRole('button', { name: 'Mostrar senha' }));
+    expect(screen.getByLabelText('Senha')).toHaveAttribute('type', 'text');
+    await userEvent.click(screen.getByRole('button', { name: 'Ocultar senha' }));
+    expect(screen.getByLabelText('Senha')).toHaveAttribute('type', 'password');
   });
 
   it('envia o e-mail com callback da origem atual e não revela se a conta existe', async () => {

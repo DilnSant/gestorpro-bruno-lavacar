@@ -1,17 +1,52 @@
 import { supabase } from '../supabase';
 import type { Database } from '../database.types';
 import { getCurrentProfile, requireRoles, throwServiceError } from './types';
+import { createSignedFileUrl } from './storage';
 
 type CompanyRow = Database['public']['Tables']['Company']['Row'];
 
 export type AdminCompany = Pick<
   CompanyRow,
-  'id' | 'name' | 'logo_url' | 'primary_color' | 'phone' | 'email' | 'cnpj' | 'createdAt'
+  'id' | 'name' | 'trade_name' | 'legal_name' | 'logo_url' | 'primary_color' | 'phone' | 'email' | 'address' | 'cnpj' | 'status' | 'createdAt'
 > & {
+  logo_storage_key: string | null;
+  logoViewUrl: string | null;
+  adminName: string | null;
+  adminEmail: string | null;
   stats: { clients: number; vehicles: number; serviceOrders: number; quotes: number };
 };
 
-const COMPANY_COLUMNS = 'id,name,logo_url,primary_color,phone,email,cnpj,createdAt';
+const COMPANY_COLUMNS = 'id,name,trade_name,legal_name,logo_storage_key,logo_url,primary_color,phone,email,address,cnpj,status,createdAt';
+
+export type AdminCompanyDraft = Pick<CompanyRow, 'name' | 'trade_name' | 'legal_name' | 'cnpj' | 'phone' | 'email' | 'address' | 'status'>;
+export type PlatformUser = {
+  id: string;
+  email: string;
+  name: string;
+  companyId: string | null;
+  companyName: string;
+  createdAt: string;
+  invitedAt: string | null;
+  confirmedAt: string | null;
+  invitationPending: boolean;
+};
+
+function validateCompanyDraft(input: AdminCompanyDraft): AdminCompanyDraft {
+  const normalized = {
+    ...input,
+    name: input.name.trim(),
+    trade_name: input.trade_name?.trim() || null,
+    legal_name: input.legal_name?.trim() || null,
+    cnpj: input.cnpj?.replace(/\D/g, '') ?? '',
+    phone: input.phone?.trim() || null,
+    email: input.email?.trim().toLowerCase() || null,
+    address: input.address?.trim() || null,
+  };
+  if (!normalized.name) throw new Error('Informe o nome da empresa.');
+  if (normalized.cnpj.length !== 14) throw new Error('Informe um CNPJ com 14 dígitos.');
+  if (normalized.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized.email)) throw new Error('Informe um e-mail válido para a empresa.');
+  return normalized;
+}
 
 async function countForCompany(
   table: 'Client' | 'Vehicle' | 'ServiceOrder' | 'Quote',
@@ -32,8 +67,15 @@ export async function listAdminCompanies(): Promise<AdminCompany[]> {
   const { data, error } = await supabase
     .from('Company')
     .select(COMPANY_COLUMNS)
+    .is('deleted_at', null)
     .order('name');
   if (error) throwServiceError(error, 'Não foi possível carregar as empresas da plataforma.');
+
+  const directory = await listPlatformUsers();
+  const adminByCompany = new Map<string, PlatformUser>();
+  for (const admin of directory) {
+    if (admin.companyId && !adminByCompany.has(admin.companyId)) adminByCompany.set(admin.companyId, admin);
+  }
 
   return Promise.all(
     (data ?? []).map(async (company) => {
@@ -45,8 +87,69 @@ export async function listAdminCompanies(): Promise<AdminCompany[]> {
       ]);
       return {
         ...company,
+        logoViewUrl: company.logo_storage_key ? await createSignedFileUrl(company.logo_storage_key) : company.logo_url,
+        adminName: adminByCompany.get(company.id)?.name ?? null,
+        adminEmail: adminByCompany.get(company.id)?.email ?? null,
         stats: { clients, vehicles, serviceOrders, quotes },
       };
     }),
   );
+}
+
+export async function listPlatformUsers(): Promise<PlatformUser[]> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const { data, error } = await supabase.functions.invoke('platform-directory', { body: {} });
+  if (error) throwServiceError(error, 'Não foi possível carregar administradores e convites.');
+  return (data?.users ?? []) as PlatformUser[];
+}
+
+export async function createAdminCompany(input: AdminCompanyDraft): Promise<CompanyRow> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const draft = validateCompanyDraft(input);
+  const { data, error } = await supabase.from('Company').insert(draft).select('*').single();
+  if (error) throwServiceError(error, 'Não foi possível cadastrar a empresa.', 'Já existe uma empresa cadastrada com este CNPJ.');
+  return data;
+}
+
+export async function updateAdminCompany(companyId: string, input: AdminCompanyDraft): Promise<CompanyRow> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const draft = validateCompanyDraft(input);
+  const { data, error } = await supabase.from('Company').update(draft).eq('id', companyId).is('deleted_at', null).select('*').maybeSingle();
+  if (error) throwServiceError(error, 'Não foi possível atualizar a empresa.', 'Já existe uma empresa cadastrada com este CNPJ.');
+  if (!data) throw new Error('Empresa não encontrada.');
+  return data;
+}
+
+export async function setAdminCompanyStatus(companyId: string, status: CompanyRow['status']): Promise<void> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const { data, error } = await supabase.from('Company').update({ status }).eq('id', companyId).is('deleted_at', null).select('id').maybeSingle();
+  if (error) throwServiceError(error, 'Não foi possível alterar a situação da empresa.');
+  if (!data) throw new Error('Empresa não encontrada.');
+}
+
+export async function softDeleteAdminCompany(companyId: string): Promise<void> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const { data, error } = await supabase.from('Company').update({ deleted_at: new Date().toISOString(), status: 'inactive' }).eq('id', companyId).is('deleted_at', null).select('id').maybeSingle();
+  if (error) throwServiceError(error, 'Não foi possível arquivar a empresa.');
+  if (!data) throw new Error('Empresa não encontrada.');
+}
+
+export async function inviteCompanyAdmin(companyId: string, email: string, name: string): Promise<void> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedName = name.trim();
+  if (!companyId) throw new Error('Selecione uma empresa para o administrador.');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) throw new Error('Informe um e-mail válido.');
+  if (!normalizedName) throw new Error('Informe o nome do administrador convidado.');
+
+  const { error } = await supabase.functions.invoke('invite-admin', {
+    body: { company_id: companyId, email: normalizedEmail, name: normalizedName },
+  });
+  if (error) throwServiceError(error, 'Não foi possível enviar o convite de administrador.');
 }

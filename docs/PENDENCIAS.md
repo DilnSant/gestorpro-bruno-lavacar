@@ -1,6 +1,6 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2026-12-22
+Atualizado em: 2026-12-23
 
 Este checklist acompanha a especificação
 [2026-08-28-supabase-auth-data-migration-design.md](./superpowers/specs/2026-08-28-supabase-auth-data-migration-design.md)
@@ -51,6 +51,45 @@ Os estados só devem ser avançados com validação registrada.
   de senha, depois de configurar o template seguro com `TokenHash` e texto
   pt-BR. Confirmar também que o e-mail do convidado preenche o login e autentica
   a conta convidada.
+
+## Convite de administrador da empresa
+
+- [x] Adicionar ao painel `platform_admin` um formulário de convite que exige
+  selecionar uma empresa existente, nome e e-mail.
+- [x] Criar a Edge Function `invite-admin`: revalida JWT e perfil confiável,
+  aceita apenas o origin local/de produção permitido, confirma a empresa e
+  atribui no servidor exclusivamente o papel `company_admin`.
+- [x] Usar o convite individual de Supabase Auth com callback `/aceitar-convite`;
+  reutilizar a criação de senha existente e exibir nome/e-mail originados dos
+  metadados verificados do usuário convidado.
+- [x] Rejeitar e-mail já usado quando Auth retorna `email_exists` ou
+  `user_already_exists`; o Auth mantém a unicidade de e-mail e impede criar uma
+  segunda identidade confirmada.
+- [ ] Publicar `invite-admin` no projeto Supabase, executar convite/aceite real
+  em cada ambiente e confirmar o perfil `company_admin` em produção.
+- [ ] O template pt-BR versionado existe, mas o template hospedado segue
+  dependente de SMTP customizado ou habilitação de edição no plano Supabase.
+
+## Console global do Administrador Principal
+
+- [x] Separar `/admin` do layout operacional, com sidebar global e identidade
+  derivada do perfil autenticado; empresa selecionada não altera role ou perfil.
+- [x] Implementar visão geral, empresas, novo cadastro, edição, administradores,
+  convites pendentes e informações de segurança/configuração da plataforma.
+- [x] Implementar CNPJ obrigatório e único após normalização, com índice único
+  no banco que ignora pontuação, formulário de empresa e convite do administrador
+  responsável usando Supabase Auth. A migration interrompe com mensagem segura
+  se encontrar CNPJs legados duplicados após normalização.
+- [x] Adicionar situação `active`/`inactive`/`pending` e arquivamento lógico. A
+  empresa desativada ou arquivada perde acesso aos dados operacionais via
+  `private.current_company_id`; trigger impede que `company_admin` altere status
+  ou arquivamento. Exclusão preserva os dados de negócio.
+- [ ] Aplicar a migration `20261222230000_platform_company_lifecycle.sql` em
+  staging e produção após backup e validar a política RLS em PostgreSQL real.
+- [ ] Publicar as Edge Functions `invite-admin` e `platform-directory`, validar
+  os segredos/runtime, e confirmar o callback e e-mail em cada ambiente.
+- [ ] Fazer smoke test real com o administrador principal, segunda empresa e
+  administrador convidado. Os testes locais não substituem essa confirmação.
 
 Consulte [BACKLOG.md](../BACKLOG.md) para justificativas e o estado histórico dos
 itens. A migração atual não deve apagar nem reatribuir dados históricos sem plano
@@ -103,6 +142,32 @@ e backup verificado.
   configuração de produção foi alterada. O CLI Supabase não está instalado. O
   e-mail real continua dependente de SMTP próprio ou da habilitação de edição;
   o teste de ponta a ponta precisa de um convite novo em produção.
+
+- Convite de administrador (2026-12-22): painel da plataforma, serviço do
+  frontend e Edge Function `invite-admin` implementados localmente. A function
+  só aceita o papel confiável `platform_admin`, exige empresa existente e cria
+  perfil `company_admin` no `company_id` escolhido. Testes do handler (5/5),
+  testes focados de convite/login/recuperação (17/17), suíte frontend (28
+  arquivos/123 testes), TypeScript e build passaram. Lint passou com cinco
+  avisos preexistentes; build mantém aviso do bundle acima de 500 kB. Nenhuma
+  migration é necessária; reutiliza `profiles`, Auth e a rota de aceite. A
+  publicação da function e o e-mail real dependem de operação/configuração
+  externa.
+
+- Console da plataforma (2026-12-22): `PlatformLayout` e rotas globais separados
+  do `Layout` empresarial. Empresas podem ser cadastradas com CNPJ e administrador,
+  editadas, acessadas, ativadas/desativadas e arquivadas sem exclusão física.
+  Os dados de administrador/convite são servidos por `platform-directory`, que
+  revalida `platform_admin`. Migration incremental inclui nome fantasia/razão
+  social/status/deleted_at e bloqueia empresas inativas no helper RLS. Índice
+  único de CNPJ normalizado protege também variações com pontuação. Testes de
+  console, formulário, serviços e handlers passam localmente; migration e Edge
+  Functions ainda não foram aplicadas/publicadas no Supabase.
+  Validação desta entrega: frontend 30 arquivos/131 testes; handlers `invite-admin`
+  e `platform-directory` mais contratos SQL 13/13; build de produção e
+  `git diff --check` passaram. `npm run lint` terminou sem erros, com avisos de
+  regras React em componentes existentes. O build mantém o aviso de bundle
+  JavaScript acima de 500 kB. Ainda não houve teste autenticado no Supabase.
 
 - Recuperação de senha (2026-12-21): adicionados o link “Esqueci minha senha”
   na tela de login, páginas públicas de solicitação e redefinição, validação da

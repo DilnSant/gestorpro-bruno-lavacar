@@ -9,6 +9,7 @@ export function createQuery(result: QueryResult) {
   const query = {
     select: vi.fn(() => query),
     eq: vi.fn(() => query),
+    is: vi.fn(() => query),
     in: vi.fn(() => query),
     gte: vi.fn(() => query),
     lt: vi.fn(() => query),

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCompany } from '../context/CompanyContext';
-import { Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
 
 const Login = () => {
   const [senha, setSenha] = useState('');
   const [erro, setErro] = useState('');
   const [processando, setProcessando] = useState(false);
+  const [mostrarSenha, setMostrarSenha] = useState(false);
 
   const { login, authError } = useCompany();
   const navigate = useNavigate();
@@ -92,13 +93,16 @@ const Login = () => {
               <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 id="password"
-                type="password"
+                type={mostrarSenha ? 'text' : 'password'}
                 value={senha}
                 onChange={(e) => setSenha(e.target.value)}
                 autoComplete="current-password"
                 required
-                className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-neutral-950 border border-neutral-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
+                className="w-full pl-9 pr-11 py-2.5 rounded-lg bg-neutral-950 border border-neutral-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
               />
+              <button type="button" aria-label={mostrarSenha ? 'Ocultar senha' : 'Mostrar senha'} onClick={() => setMostrarSenha((visible) => !visible)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-slate-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                {mostrarSenha ? <EyeOff size={17} /> : <Eye size={17} />}
+              </button>
             </div>
           </div>
 

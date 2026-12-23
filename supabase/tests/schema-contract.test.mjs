@@ -10,6 +10,10 @@ const storageTests = await readFile(
   new URL('./database/storage.test.sql', import.meta.url),
   'utf8',
 );
+const platformLifecycleMigration = await readFile(
+  new URL('../migrations/20261222230000_platform_company_lifecycle.sql', import.meta.url),
+  'utf8',
+);
 
 test('creates every business table with trusted profile records', () => {
   for (const table of [
@@ -61,6 +65,22 @@ test('defines tenant authorization, transactional RPCs, and protected storage', 
   assert.match(schema, /INSERT INTO storage\.buckets/);
   assert.match(schema, /public = false/);
   assert.match(schema, /CREATE POLICY bruno_private_read\s+ON storage\.objects/);
+});
+
+test('supports platform company lifecycle without granting tenants status control', () => {
+  assert.match(schema, /trade_name text/);
+  assert.match(schema, /legal_name text/);
+  assert.match(schema, /status text NOT NULL DEFAULT 'active'/);
+  assert.match(schema, /deleted_at timestamptz/);
+  assert.match(schema, /company_cnpj_digits_unique/);
+  assert.match(schema, /c\.status = 'active'/);
+  assert.match(schema, /CREATE TRIGGER trg_company_platform_fields/);
+  assert.match(platformLifecycleMigration, /ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'active'/);
+  assert.match(platformLifecycleMigration, /company_cnpj_digits_unique/);
+  assert.match(platformLifecycleMigration, /Há empresas com CNPJ duplicado após normalização/);
+  assert.match(platformLifecycleMigration, /c\.status = 'active'/);
+  assert.match(platformLifecycleMigration, /NEW\.status IS DISTINCT FROM OLD\.status/);
+  assert.match(platformLifecycleMigration, /NEW\.deleted_at IS DISTINCT FROM OLD\.deleted_at/);
 });
 
 test('exposes service-order transaction RPCs and blocks direct child writes', () => {

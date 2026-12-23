@@ -15,6 +15,8 @@ export type CompanySettingsDraft = Partial<
   Pick<
     CompanyRow,
     | 'name'
+    | 'trade_name'
+    | 'legal_name'
     | 'logo_storage_key'
     | 'logo_url'
     | 'primary_color'
@@ -33,7 +35,7 @@ export type CompanySettingsDraft = Partial<
 export type CompanySettings = CompanyRow & { logo_view_url: string | null };
 
 const COMPANY_COLUMNS =
-  'id,name,logo_storage_key,logo_url,primary_color,slogan,phone,email,address,city_state,website,instagram,facebook,cnpj,domain,createdAt,updatedAt';
+  'id,name,trade_name,legal_name,status,deleted_at,logo_storage_key,logo_url,primary_color,slogan,phone,email,address,city_state,website,instagram,facebook,cnpj,domain,createdAt,updatedAt';
 
 async function mapCompany(row: CompanyRow): Promise<CompanySettings> {
   const logoViewUrl = row.logo_storage_key
@@ -45,6 +47,8 @@ async function mapCompany(row: CompanyRow): Promise<CompanySettings> {
 function normalizeDraft(input: CompanySettingsDraft) {
   const normalized: CompanySettingsDraft = {};
   if (input.name !== undefined) normalized.name = input.name;
+  if (input.trade_name !== undefined) normalized.trade_name = input.trade_name;
+  if (input.legal_name !== undefined) normalized.legal_name = input.legal_name;
   if (input.logo_storage_key !== undefined) normalized.logo_storage_key = input.logo_storage_key;
   if (input.logo_storage_key !== undefined) normalized.logo_url = null;
   if (input.primary_color !== undefined) normalized.primary_color = input.primary_color;
@@ -74,7 +78,7 @@ function normalizeDraft(input: CompanySettingsDraft) {
 
 export async function getCompany(scope?: QueryScope): Promise<CompanySettings> {
   const profile = await getCurrentProfile();
-  requireRoles(profile, ['platform_admin', 'company_admin'], 'Acesso restrito à administração da empresa.');
+  requireRoles(profile, ['platform_admin', 'company_admin', 'staff'], 'Acesso restrito à administração da empresa.');
   const companyId = companyIdForScope(profile, scope);
   const { data, error } = await supabase
     .from('Company')

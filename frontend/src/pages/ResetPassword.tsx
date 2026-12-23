@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Lock } from 'lucide-react';
+import { Eye, EyeOff, Lock } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export default function ResetPassword() {
@@ -9,6 +9,8 @@ export default function ResetPassword() {
   const [hasSession, setHasSession] = useState(false);
   const [password, setPassword] = useState('');
   const [confirmation, setConfirmation] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmation, setShowConfirmation] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -82,12 +84,13 @@ export default function ResetPassword() {
               <label htmlFor="new-password" className="mb-1.5 block text-xs font-semibold uppercase text-slate-300">Nova senha</label>
               <div className="relative">
                 <Lock size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input id="new-password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required className="w-full rounded-lg border border-neutral-700 bg-neutral-950 py-2.5 pl-9 pr-3 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+                <input id="new-password" type={showPassword ? 'text' : 'password'} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" required className="w-full rounded-lg border border-neutral-700 bg-neutral-950 py-2.5 pl-9 pr-11 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+                <button type="button" aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'} onClick={() => setShowPassword((visible) => !visible)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-slate-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button>
               </div>
             </div>
             <div>
               <label htmlFor="confirm-new-password" className="mb-1.5 block text-xs font-semibold uppercase text-slate-300">Confirmar nova senha</label>
-              <input id="confirm-new-password" type="password" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="new-password" required className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2.5 text-sm text-white focus:border-emerald-500 focus:outline-none" />
+              <div className="relative"><input id="confirm-new-password" type={showConfirmation ? 'text' : 'password'} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="new-password" required className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 py-2.5 pr-11 text-sm text-white focus:border-emerald-500 focus:outline-none" /><button type="button" aria-label={showConfirmation ? 'Ocultar senha' : 'Mostrar senha'} onClick={() => setShowConfirmation((visible) => !visible)} className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-slate-400 hover:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500">{showConfirmation ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
             </div>
             <button type="submit" disabled={processing} className="login-submit">
               {processing ? 'Salvando…' : 'Salvar nova senha'}

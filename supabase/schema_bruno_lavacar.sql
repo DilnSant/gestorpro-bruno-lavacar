@@ -57,6 +57,11 @@ $preflight$;
 CREATE TABLE IF NOT EXISTS public."Company" (
   id text PRIMARY KEY DEFAULT (gen_random_uuid()::text),
   name text NOT NULL,
+  trade_name text,
+  legal_name text,
+  status text NOT NULL DEFAULT 'active'
+    CHECK (status IN ('active', 'inactive', 'pending')),
+  deleted_at timestamptz,
   logo_storage_key text,
   -- Legacy field retained for import compatibility; new code stores a Storage key above.
   logo_url text,
@@ -75,6 +80,10 @@ CREATE TABLE IF NOT EXISTS public."Company" (
   "updatedAt" timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT company_id_nonempty CHECK (length(btrim(id)) > 0)
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS company_cnpj_digits_unique
+  ON public."Company" ((regexp_replace(cnpj, '[^0-9]', '', 'g')))
+  WHERE cnpj IS NOT NULL AND regexp_replace(cnpj, '[^0-9]', '', 'g') <> '';
 
 CREATE TABLE IF NOT EXISTS private.document_counters (
   company_id text NOT NULL REFERENCES public."Company"(id) ON DELETE CASCADE,
@@ -424,10 +433,36 @@ SET search_path = pg_catalog, pg_temp
 AS $function$
   SELECT p.company_id
   FROM public.profiles AS p
+  JOIN public."Company" AS c ON c.id = p.company_id
   WHERE p.id = (SELECT auth.uid())
     AND p.role IN ('company_admin', 'staff')
+    AND c.status = 'active'
+    AND c.deleted_at IS NULL
   LIMIT 1;
 $function$;
+
+CREATE OR REPLACE FUNCTION private.protect_company_platform_fields()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+BEGIN
+  IF private.current_app_role() = 'company_admin'
+    AND (NEW.status IS DISTINCT FROM OLD.status
+      OR NEW.deleted_at IS DISTINCT FROM OLD.deleted_at) THEN
+    RAISE EXCEPTION 'Somente a administração da plataforma pode alterar a situação da empresa.'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_company_platform_fields ON public."Company";
+CREATE TRIGGER trg_company_platform_fields
+  BEFORE UPDATE ON public."Company"
+  FOR EACH ROW
+  EXECUTE FUNCTION private.protect_company_platform_fields();
 
 CREATE OR REPLACE FUNCTION private.is_platform_admin()
 RETURNS boolean
@@ -2407,6 +2442,7 @@ GRANT EXECUTE ON FUNCTION private.can_access_storage_object(text, boolean) TO au
 
 REVOKE ALL ON FUNCTION private.current_app_role() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.current_company_id() FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION private.protect_company_platform_fields() FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION private.is_platform_admin() FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.can_manage_company(text) FROM PUBLIC, anon;
 REVOKE ALL ON FUNCTION private.can_read_service_order(text, text) FROM PUBLIC, anon;

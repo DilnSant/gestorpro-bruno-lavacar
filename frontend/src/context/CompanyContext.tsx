@@ -20,6 +20,8 @@ export type Empresa = Pick<
   | 'website'
   | 'instagram'
   | 'facebook'
+  | 'status'
+  | 'deleted_at'
 >;
 
 export type Usuario = {
@@ -44,7 +46,7 @@ export type ContextoEmpresa = {
 const CompanyContext = createContext<ContextoEmpresa | undefined>(undefined);
 
 const EMPRESA_COLUNAS =
-  'id,name,logo_storage_key,logo_url,primary_color,slogan,phone,email,address,city_state,website,instagram,facebook';
+  'id,name,logo_storage_key,logo_url,primary_color,slogan,phone,email,address,city_state,website,instagram,facebook,status,deleted_at';
 
 function mensagemErro(erro: unknown) {
   if (erro instanceof Error) {
@@ -74,6 +76,7 @@ async function carregarUsuario(authUser: User): Promise<Usuario | null> {
 
     if (error) throw error;
     if (!data) return null;
+    if (data.status !== 'active' || data.deleted_at) return null;
     company = data;
   }
 
@@ -125,7 +128,7 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (!nextUser) {
           setUser(null);
           setSelectedCompanyId(null);
-          setAuthError('Esta conta ainda não foi provisionada para acessar o sistema.');
+          setAuthError('Esta conta não está provisionada ou a empresa está pendente, inativa ou arquivada.');
           aplicarEmpresa(null);
           return;
         }
@@ -191,7 +194,7 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const nextUser = await carregarUsuario(data.user);
       if (!nextUser) {
         await supabase.auth.signOut();
-        throw new Error('Esta conta ainda não foi provisionada para acessar o sistema.');
+        throw new Error('Esta conta não está provisionada ou a empresa está pendente, inativa ou arquivada.');
       }
       setUser(nextUser);
       setSelectedCompanyId(null);
