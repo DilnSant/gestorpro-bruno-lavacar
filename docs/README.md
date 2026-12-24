@@ -62,6 +62,15 @@ convidado, sem reaproveitar a sessão do administrador nem o autofill salvo para
 o administrador. A página de senha usa o cartão escuro do padrão visual do app.
 O template hospedado ainda depende de SMTP próprio ou habilitação de edição no
 Supabase; por isso, a tradução local ainda não muda os e-mails de produção.
+O layout operacional agora exibe a logo cadastrada pela empresa (inclusive URL
+assinada do Storage) e usa `frontend/public/images/logo-menor.png` como fallback
+Lavacar quando a empresa não tem logo ou o carregamento falha. O HTML local do
+convite foi atualizado com o texto pt-BR solicitado e mantém `RedirectTo`,
+`TokenHash` e `type=invite`; o envio segue usando `auth.admin.inviteUserByEmail()`
+nas Edge Functions `invite-staff` e `invite-admin`. A página hospedada do
+template foi aberta, mas os campos de edição não apareceram nesta sessão; não
+houve mudança no Auth de produção e o e-mail real continua dependendo da
+atualização do template no Dashboard.
 O login agora oferece “Esqueci minha senha”, com solicitação neutra e rotas
 públicas `/recuperar-senha` e `/redefinir-senha`. A troca exige uma sessão de
 recuperação válida, senha de pelo menos oito caracteres e confirmação; depois

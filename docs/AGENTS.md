@@ -16,6 +16,8 @@
 - Company lifecycle (`active`, `inactive`, `pending`, archived) is controlled by platform administration. Company users cannot change lifecycle fields, and inactive/archived companies must fail tenant resolution in database authorization helpers.
 - Platform administrator directory and invitation operations must revalidate the caller's trusted profile server-side. Invitation payloads cannot choose a role or developer permission.
 - Store money as integer cents in `*_cents` columns. Never put Supabase service-role credentials or other server secrets in Vite environment variables or browser code.
+- Company operations use the active tenant's own `logo_storage_key`/`logo_url`; the company sidebar must use the bundled Lavacar brand asset only as a missing/broken-image fallback and must not reuse another tenant's logo.
+- Invitation emails use the versioned Supabase Auth Invite user template at `supabase/templates/invite.html`; preserve the one-time `RedirectTo` + `TokenHash` acceptance flow. Do not claim production email copy changed until the hosted Auth template is verified.
 - Use private Storage objects and short-lived signed URLs. Persist stable object paths, not signed URLs.
 - Preserve transactional document numbering, recalculated totals, and irreversible quote-to-order conversion.
 

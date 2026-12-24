@@ -103,6 +103,24 @@ e backup verificado.
 
 ## Configuração e validação externa
 
+- [x] Atualizar o fallback da logo do layout empresarial para a marca Lavacar
+  versionada, preservando a logo específica do tenant quando configurada.
+- [x] Atualizar o template local `supabase/templates/invite.html` e o assunto
+  em `supabase/config.jsonc` para o conteúdo pt-BR solicitado; o link seguro
+  continua usando `RedirectTo` + `TokenHash` + `type=invite`.
+- [ ] Aplicar/verificar o assunto e HTML no Supabase Auth hospedado. A página
+  Dashboard `Authentication > Emails > Invite user` abriu, mas os campos
+  editáveis não foram exibidos nesta sessão. O template local não altera o
+  projeto remoto sozinho; não foi feita alteração de produção.
+- [ ] Enviar convite real e validar recebimento, aceite do link, criação de
+  senha e retorno ao login. Os testes locais cobrem o conteúdo/link, mas não
+  comprovam o template servido nem a entrega SMTP.
+
+  Validação local da correção visual e de conteúdo: `tests/company-logo.test.tsx`
+  e `tests/invite-email-template.test.ts` passaram (3/3). O mecanismo Auth é
+  `auth.admin.inviteUserByEmail()` chamado pelas Edge Functions existentes; não
+  foi introduzido provedor de e-mail.
+
 - [ ] Confirmar no Supabase de staging o bootstrap/schema atualizado e executar
   `supabase test db`/pgTAP; Docker local não foi autorizado. PGlite é evidência
   funcional local, não substitui o ambiente Supabase.

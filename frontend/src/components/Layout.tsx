@@ -22,6 +22,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { getCompany } from '../lib/services/company';
+import CompanyLogo from './CompanyLogo';
 
 const MENU = [
   { path: '/dashboard', label: 'Painel', icon: LayoutDashboard },
@@ -98,7 +99,7 @@ const Layout = () => {
       <aside className={`sidebar ${menuAberto ? 'open' : ''} ${colapsado ? 'collapsed' : ''}`}>
         <div className="sidebar-header">
           <div className="flex items-center gap-2 min-w-0">
-            {companyLogo ? <img src={companyLogo} alt={`Logo de ${companyName}`} className="w-[72px] h-[72px] object-contain shrink-0" /> : <span className="grid h-[52px] w-[52px] shrink-0 place-items-center rounded-xl bg-emerald-900 text-emerald-300"><Building2 size={25} /></span>}
+            <CompanyLogo companyName={companyName} src={companyLogo} className="h-[72px] w-[72px]" />
             {!colapsado && (
               <div className="min-w-0">
                 <h2 className="truncate font-extrabold text-sm tracking-tight text-white">{companyName}</h2>
@@ -180,7 +181,7 @@ const Layout = () => {
             >
               {menuAberto ? <X size={22} /> : <Menu size={22} />}
             </button>
-            {companyLogo ? <img src={companyLogo} alt={`Logo de ${companyName}`} className="w-8 h-8 object-contain rounded" /> : <Building2 size={23} className="text-emerald-400" />}
+            <CompanyLogo companyName={companyName} src={companyLogo} className="h-8 w-8 rounded" />
             <span className="font-bold text-sm">{companyName}</span>
           </div>
           <div className="user-info text-sm font-medium flex items-center gap-2">

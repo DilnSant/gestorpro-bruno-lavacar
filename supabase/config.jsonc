@@ -290,7 +290,7 @@
 
       "template": {
         "invite": {
-          "subject": "Você foi convidado para participar da equipe Lavacar!",
+          "subject": "Você foi convidado para acessar o Lavacar!",
           "content_path": "./supabase/templates/invite.html"
         }
       },
