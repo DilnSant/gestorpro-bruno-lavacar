@@ -52,7 +52,7 @@ function renderResetRoute() {
     <MemoryRouter initialEntries={['/redefinir-senha']}>
       <Routes>
         <Route path="/redefinir-senha" element={<ResetPassword />} />
-        <Route path="/login" element={<><h1>Login</h1><LocationState /></>} />
+        <Route path="/login" element={<><h1>Login</h1><LocationState /><Login /></>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -73,7 +73,8 @@ describe('callback de recuperação de senha', () => {
   });
 
   it('não envia senha fraca nem confirmação diferente', async () => {
-    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1' } } }, error: null });
+    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1', email: 'admin-1@example.com' } } }, error: null });
+    window.history.replaceState({}, '', '/redefinir-senha?code=valid-code');
     renderResetRoute();
     const password = await screen.findByLabelText('Nova senha');
     await userEvent.type(password, 'short');
@@ -92,7 +93,7 @@ describe('callback de recuperação de senha', () => {
   });
 
   it('atualiza senha, encerra sessão local, limpa tokens da URL e volta ao login', async () => {
-    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1' } } }, error: null });
+    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1', email: 'admin-1@example.com' } } }, error: null });
     window.history.replaceState({}, '', '/redefinir-senha?code=secret#access_token=secret');
     renderResetRoute();
     await userEvent.type(await screen.findByLabelText('Nova senha'), 'SenhaForte123');
@@ -103,7 +104,16 @@ describe('callback de recuperação de senha', () => {
     expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' });
     expect(await screen.findByRole('heading', { name: 'Login' })).toBeInTheDocument();
     expect(screen.getByTestId('login-state')).toHaveTextContent('true');
+    expect(screen.getByLabelText('E-mail')).toHaveValue('admin-1@example.com');
     expect(window.location.href).toBe(`${window.location.origin}/redefinir-senha`);
+  });
+
+  it('não aceita sessão existente sem callback de recuperação', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1', email: 'admin-1@example.com' } } }, error: null });
+    window.history.replaceState({}, '', '/redefinir-senha');
+    renderResetRoute();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/link.*inválido ou expirado/i);
+    expect(screen.queryByLabelText('Nova senha')).not.toBeInTheDocument();
   });
 });
 
@@ -114,6 +124,7 @@ describe('solicitação de recuperação de senha', () => {
       'href',
       '/recuperar-senha',
     );
+    expect(screen.getByRole('link', { name: 'Esqueci minha senha' })).toHaveClass('text-white');
     expect(screen.getByLabelText('Senha')).toHaveAttribute('type', 'password');
   });
 
@@ -145,5 +156,6 @@ describe('solicitação de recuperação de senha', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Enviar link de recuperação' }));
     expect(await screen.findByText(/Não foi possível enviar/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Enviar link de recuperação' })).toBeEnabled();
+    expect(screen.getByRole('link', { name: 'Voltar para entrar' })).toHaveClass('text-white');
   });
 });

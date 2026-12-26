@@ -87,12 +87,82 @@ Advisor não aponta mais tabelas públicas sem RLS; a matriz por usuário/papel
 continua pendente de validação funcional antes do corte.
 O deploy completo de produção não deve ser considerado concluído antes do smoke
 test de Preview e do cutover externo.
+
+Na auditoria de deployments de 2026-12-26, os redeploys de produção e Preview
+continuam associados ao SHA `e222a6627562ecea0e317ca887c0e39bb3a5a494`. O domínio
+`gestorpro-dun.vercel.app` está no redeploy de produção atual e ainda entrega o
+título antigo da Bruno Lava Car. A Vercel já lista `VITE_SUPABASE_URL` e
+`VITE_SUPABASE_ANON_KEY` nos ambientes Preview e Production, mas essas variáveis
+só serão incorporadas ao bundle de um deployment criado a partir de um novo
+commit. A publicação correta aguarda commit seletivo e autorização explícita.
 Em 2026-12-21, a página de login da Vercel respondeu HTTP 200, mas a conexão com
 `xnjtjnundjrginwqmaxa.supabase.co` chegou a falhar com DNS
 `NXDOMAIN`/`ERR_NAME_NOT_RESOLVED`. Na verificação posterior, o DNS voltou a
 resolver e o endpoint Auth respondeu HTTP 200 usando a chave pública no bundle
 de produção. O projeto está novamente acessível; falta validar o login com uma
 conta de equipe.
+
+O console de administradores permite convidar um `company_admin`, editar nome e
+empresa, e ativar/desativar contas sem expor controles de papel ao navegador.
+`profiles.is_active` bloqueia o papel RLS e a resolução de tenant mesmo quando
+uma sessão Auth antiga ainda existe. Responsáveis operacionais podem manter um
+e-mail opcional e pedir convite de acesso; a relação com o perfil Supabase usa
+uma chave composta que exige a mesma empresa. Cargos da equipe são editáveis e
+podem ser personalizados. Desativar o membro bloqueia role e tenant para o staff
+vinculado; excluir seu registro desativa o perfil Auth. A
+tela pública de login usa a
+identidade GestorPro compartilhada visualmente com o console da plataforma; o
+layout empresarial carrega a identidade do tenant após a autenticação.
+
+Na revisão de identidade multiempresa, o vínculo empresarial inválido passou a
+ser bloqueado antes do dashboard. O upload de logomarca valida magic bytes, MIME,
+extensão e limite de 10 MiB; logos são armazenadas por `company_id` e o valor
+persistido é `logo_storage_key`. Convites consultam nome e logo da empresa no
+servidor e enviam esses dados como metadata confiável ao template Auth, que usa
+`{{ .ConfirmationURL }}`. O fallback visual de empresa é neutro.
+
+Na auditoria de 2026-12-26, a URL da Vercel respondeu HTTP 200 e renderizou a
+tela de login, mas ainda servia um deployment antigo (HTML com título e bundle
+anteriores à identidade Gestor Pro). O build local atual foi concluído com
+sucesso, atualiza o título institucional, as telas públicas de recuperação e o
+nome do dashboard a partir da empresa ativa. A publicação da versão corrigida
+permanece pendente por restrição desta etapa; não houve deploy nem alteração
+externa.
+
+Na investigação de 2026-12-26, o Preview mais recente foi reproduzido com o
+bundle publicado e confirmou que as variáveis `VITE_SUPABASE_URL` e
+`VITE_SUPABASE_ANON_KEY` não foram injetadas no build. O cliente Supabase lançava
+essa exceção durante o import de `App`, antes da montagem do React, deixando o
+`#root` vazio. O frontend agora carrega `App` de forma assíncrona e usa
+`StartupErrorBoundary` para exibir o diagnóstico em vez de uma tela branca. A
+correção funcional ainda exige cadastrar as duas variáveis públicas no ambiente
+Preview/Production da Vercel; nenhuma variável, credencial ou deployment foi
+alterado nesta execução.
+
+Na correção de recuperação de senha de 2026-12-26, os links públicos passaram a
+usar contraste branco com foco visível, o callback exige um marcador de
+recuperação e uma sessão Supabase válida antes de exibir o formulário, e o
+endereço da sessão recuperada é levado ao login depois da troca. O template
+local `supabase/templates/recovery.html` e a configuração
+`auth.email.template.recovery` foram preparados em pt-BR com
+`{{ .ConfirmationURL }}`. A aplicação no projeto Supabase hospedado ainda
+depende da página Email Templates e a entrega real não foi executada nesta
+sessão.
+
+Em 2026-12-26, o Preview foi publicado em
+`https://gestorpro-6lociaa8w-dilneysantosdeveloper-9816s-projects.vercel.app`
+com `npx vercel deploy frontend --project gestorpro --environment preview --yes`.
+O build remoto ficou `Ready` e não houve promoção para produção. A proteção
+Vercel Authentication exigiu bypass autenticado para validar o HTML; ainda falta
+realizar o smoke test funcional com contas reais e revogar o bypass de automação
+após a validação.
+
+Essas alterações estão no workspace, ainda não publicadas no Supabase. A migration
+`20261224015448_admin_lifecycle_and_team_access.sql` e as mudanças em
+`platform-directory`, `invite-staff`, `invite-admin` e `upload-file` precisam de
+revisão e implantação. Reenvio de convite expirado e revogação do token pendente
+não estão implementados; desativar um perfil bloqueia o acesso ao app, mas não
+invalida o link Auth já enviado.
 
 ## Regras de dados
 

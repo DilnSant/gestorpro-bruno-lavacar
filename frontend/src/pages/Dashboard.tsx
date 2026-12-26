@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Clock, Droplets, CheckCircle2, Plus, Sparkles } from 'lucide-react';
 import { formatarMoeda } from '../lib/format';
 import { getDashboardSummary } from '../lib/services/reports';
+import { getCompany } from '../lib/services/company';
 import { useCompany } from '../context/CompanyContext';
 import StatusBadge from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
@@ -11,6 +12,12 @@ import { SkeletonRows } from '../components/Skeleton';
 const Dashboard = () => {
   const { user, selectedCompanyId } = useCompany();
   const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
+  const companyId = selectedCompanyId ?? user?.company_id;
+  const { data: activeCompany } = useQuery({
+    queryKey: ['company', companyId],
+    queryFn: () => getCompany({ targetCompanyId: companyId }),
+    enabled: Boolean(companyId),
+  });
   const isStaff = user?.role === 'staff';
   const { data, isLoading, error } = useQuery({
     queryKey: ['dashboard', selectedCompanyId],
@@ -20,13 +27,14 @@ const Dashboard = () => {
   const aguardando = (data?.by_status?.pending ?? 0) + (data?.by_status?.waiting_parts ?? 0);
   const emAndamento = data?.by_status?.in_progress ?? 0;
   const finalizadas = (data?.by_status?.completed ?? 0) + (data?.by_status?.delivered ?? 0);
+  const companyName = activeCompany?.name ?? user?.company?.name ?? 'Sua empresa';
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-extrabold text-slate-900 m-0">
-            Bruno Lava Car — Painel Operacional
+            {companyName} — Painel Operacional
           </h1>
           <p className="text-sm text-slate-500 mt-1 mb-0">
             Acompanhamento em tempo real da fila, box de lavagem e entregas do dia.
@@ -109,7 +117,7 @@ const Dashboard = () => {
           <EmptyState
             icon={<Sparkles size={28} />}
             title="Nenhuma ordem de serviço ainda"
-            description="Clique em + Nova OS para registrar o primeiro atendimento da Bruno Lava Car."
+            description={`Clique em + Nova OS para registrar o primeiro atendimento da ${companyName}.`}
             action={
               <Link
                 to="/ordens-servico/new"

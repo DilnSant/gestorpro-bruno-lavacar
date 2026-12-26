@@ -195,7 +195,8 @@
       "http://127.0.0.1:5173/aceitar-convite",
       "https://gestorpro-green.vercel.app/aceitar-convite",
       "http://localhost:5173/redefinir-senha",
-      "http://127.0.0.1:5173/redefinir-senha"
+        "http://127.0.0.1:5173/redefinir-senha",
+        "https://gestorpro-green.vercel.app/redefinir-senha"
     ],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
@@ -290,8 +291,12 @@
 
       "template": {
         "invite": {
-          "subject": "Você foi convidado para acessar o Lavacar!",
+          "subject": "Você foi convidado para acessar {{ .Data.company_name }}!",
           "content_path": "./supabase/templates/invite.html"
+        },
+        "recovery": {
+          "subject": "Redefinição de senha — Gestor Pro",
+          "content_path": "./supabase/templates/recovery.html"
         }
       },
 

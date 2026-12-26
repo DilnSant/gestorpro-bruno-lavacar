@@ -59,12 +59,13 @@ function mensagemErro(erro: unknown) {
 async function carregarUsuario(authUser: User): Promise<Usuario | null> {
   const { data: perfil, error: erroPerfil } = await supabase
     .from('profiles')
-    .select('id,display_name,role,company_id')
+    .select('id,display_name,role,company_id,is_active')
     .eq('id', authUser.id)
     .maybeSingle();
 
   if (erroPerfil) throw erroPerfil;
-  if (!perfil) return null;
+  if (!perfil || !perfil.is_active) return null;
+  if (perfil.role !== 'platform_admin' && !perfil.company_id) return null;
 
   let company: Empresa | null = null;
   if (perfil.company_id) {

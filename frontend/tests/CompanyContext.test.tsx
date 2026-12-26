@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
     display_name: string;
     role: 'platform_admin' | 'company_admin' | 'staff';
     company_id: string | null;
+    is_active: boolean;
   } | null,
   company: null as { id: string; name: string; primary_color: string; status: 'active' | 'inactive' | 'pending'; deleted_at: string | null } | null,
 }));
@@ -90,6 +91,7 @@ describe('CompanyContext com Supabase Auth', () => {
       display_name: 'Bruno',
       role: 'platform_admin',
       company_id: null,
+      is_active: true,
     };
     mocks.company = null;
     mocks.getSession.mockResolvedValue({ data: { session: null }, error: null });
@@ -154,6 +156,13 @@ describe('CompanyContext com Supabase Auth', () => {
     await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'));
   });
 
+  it('blocks_an_inactive_profile_even_when_a_valid_auth_session_exists', async () => {
+    mocks.profile = { id: authUser.id, display_name: 'Ana', role: 'company_admin', company_id: 'company-1', is_active: false };
+    mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    renderContext();
+    await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'));
+  });
+
   it('platform_admin_selection_does_not_change_role_or_tenant_claims', async () => {
     mocks.getSession.mockResolvedValue({ data: { session }, error: null });
     renderContext();
@@ -166,8 +175,17 @@ describe('CompanyContext com Supabase Auth', () => {
   });
 
   it('blocks_company_admin_session_when_the_company_is_inactive', async () => {
-    mocks.profile = { id: authUser.id, display_name: 'Ana', role: 'company_admin', company_id: 'company-1' };
+    mocks.profile = { id: authUser.id, display_name: 'Ana', role: 'company_admin', company_id: 'company-1', is_active: true };
     mocks.company = { id: 'company-1', name: 'Oficina Um', primary_color: '#22C55E', status: 'inactive', deleted_at: null };
+    mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    renderContext();
+
+    await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'));
+    expect(screen.getByTestId('auth-error')).toHaveTextContent(/empresa está pendente, inativa ou arquivada/i);
+  });
+
+  it('blocks_company_admin_session_without_a_company_link', async () => {
+    mocks.profile = { id: authUser.id, display_name: 'Ana', role: 'company_admin', company_id: null, is_active: true };
     mocks.getSession.mockResolvedValue({ data: { session }, error: null });
     renderContext();
 

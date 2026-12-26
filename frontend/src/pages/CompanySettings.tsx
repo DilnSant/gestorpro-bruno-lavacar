@@ -29,7 +29,7 @@ const CompanySettings = () => {
 
   useEffect(() => {
     if (empresa) {
-      setLogoRef(empresa.logo_url);
+      setLogoRef(empresa.logo_storage_key);
       setLogoView(empresa.logo_view_url);
       setCor(empresa.primary_color || '#22C55E');
     }
@@ -125,12 +125,12 @@ const CompanySettings = () => {
           <div className="form-grid">
             <div className="field">
               <label htmlFor="name">Nome da empresa *</label>
-              <input id="name" name="name" defaultValue={empresa?.name ?? 'Bruno Lava Car — Estética Automotiva'} required />
+              <input id="name" name="name" defaultValue={empresa?.name ?? ''} required />
             </div>
 
             <div className="field">
               <label htmlFor="slogan">Slogan</label>
-              <input id="slogan" name="slogan" defaultValue={empresa?.slogan ?? 'Estética Automotiva'} />
+              <input id="slogan" name="slogan" defaultValue={empresa?.slogan ?? ''} />
             </div>
 
             <div className="field">
@@ -150,7 +150,7 @@ const CompanySettings = () => {
 
             <div className="field">
               <label htmlFor="city_state">Cidade / UF</label>
-              <input id="city_state" name="city_state" defaultValue={empresa?.city_state ?? 'Florianópolis / SC'} />
+              <input id="city_state" name="city_state" defaultValue={empresa?.city_state ?? ''} />
             </div>
 
             <div className="field">
@@ -165,17 +165,17 @@ const CompanySettings = () => {
 
             <div className="field">
               <label htmlFor="website">Site Oficial</label>
-              <input id="website" name="website" defaultValue={empresa?.website ?? 'https://www.brunolavacar.com.br/'} />
+              <input id="website" name="website" defaultValue={empresa?.website ?? ''} />
             </div>
 
             <div className="field">
               <label htmlFor="instagram">Instagram</label>
-              <input id="instagram" name="instagram" defaultValue={empresa?.instagram ?? '@bruno_lavacar'} />
+              <input id="instagram" name="instagram" defaultValue={empresa?.instagram ?? ''} />
             </div>
 
             <div className="field">
               <label htmlFor="facebook">Facebook</label>
-              <input id="facebook" name="facebook" defaultValue={empresa?.facebook ?? '/brunolavacarfloripa'} />
+              <input id="facebook" name="facebook" defaultValue={empresa?.facebook ?? ''} />
             </div>
 
             <div className="field">
@@ -214,7 +214,7 @@ const CompanySettings = () => {
               <input
                 id="logo"
                 type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp"
+                accept="image/png,image/jpeg,image/webp"
                 onChange={(e) => enviarLogo(e.target.files)}
                 disabled={enviandoLogo}
               />

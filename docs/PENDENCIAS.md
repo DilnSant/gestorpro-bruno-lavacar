@@ -1,6 +1,82 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2026-12-23
+Atualizado em: 2026-12-26
+
+### Auditoria dos deployments Vercel — 2026-12-26
+
+- [x] Os cinco deployments analisados apontam para o SHA `e222a6627562ecea0e317ca887c0e39bb3a5a494`. Os redeploys `dpl_AM3v2ViRw4Ft6yq25kX43nkTpzHE` (produção, origem `dpl_uedSyRH41VvkZfxYvD7CVXMpQzYY`) e `dpl_Av2gcqR3BDPTdyMCWRa58kg9d2S7` (preview, origem `dpl_2ArZsNfZbBxEmfn1bNn1e9XqEc15`) não podem conter arquivos que ainda estão somente no worktree atual.
+- [x] O domínio `gestorpro-dun.vercel.app` está associado ao deployment de produção atual `dpl_AM3v2ViRw4Ft6yq25kX43nkTpzHE`. A inspeção autenticada do HTML continua exibindo o título antigo `Bruno Lava Car — Estética Automotiva`.
+- [x] Os bundles dos cinco deployments contêm as rotas antigas de recuperação, mas não contêm a classe visual branca/foco e a propagação de e-mail adicionadas no worktree atual; nenhum contém o `StartupErrorBoundary` atual.
+- [x] `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` estão cadastradas na Vercel para Preview e Production. A configuração foi apenas auditada; não foi alterada nesta execução.
+- [ ] Criar, após autorização, um commit seletivo com as correções aprovadas, enviar para `origin/main` e confirmar um novo deployment Preview originado exatamente do novo SHA antes de qualquer promoção para produção.
+
+### Auditoria Vercel e identidade institucional — 2026-12-26
+
+- [x] Confirmada a causa verificável da divergência visual: `gestorpro-green.vercel.app`
+  responde HTTP 200, mas o HTML publicado ainda referencia o bundle anterior e
+  exibe Bruno Lava Car na página pública; o deployment não contém as alterações
+  locais atuais.
+- [x] Build local atual concluído com TypeScript e Vite; o HTML gerado usa o
+  título Gestor Pro e os testes de identidade/login passaram.
+- [x] Telas públicas de recuperação e redefinição de senha passaram a usar a
+  identidade institucional Gestor Pro; o dashboard usa o nome da empresa ativa,
+  sem nome fixo de tenant.
+- [x] Publicar o Preview corrigido em
+  `https://gestorpro-6lociaa8w-dilneysantosdeveloper-9816s-projects.vercel.app`.
+  O build remoto passou e o deployment ficou com status `Ready` no ambiente
+  `Preview`, sem promover a produção.
+- [x] Validar pelo bypass autenticado da CLI que `/`, `/login`, `/admin`,
+  `/dashboard`, `/aceitar-convite`, `/recuperar-senha` e `/redefinir-senha`
+  retornam HTTP 200 com o título institucional Gestor Pro.
+- [ ] Repetir o smoke test funcional com sessões reais de `platform_admin`,
+  Bruno Lava Car e uma segunda empresa. A proteção Vercel Authentication bloqueia
+  acesso público anônimo ao Preview; a CLI criou um bypass de automação para a
+  validação técnica, que deve ser revogado no painel/CLI quando o teste terminar.
+- [ ] Repetir login real do `platform_admin`, administrador Bruno Lava Car e
+  administrador de uma segunda empresa após a publicação; os testes locais e
+  de Edge Functions passaram, mas não substituem uma sessão real em produção.
+
+### Tela branca no Preview — investigação 2026-12-26
+
+- [x] Comparado o deployment Preview com o código local: o deployment foi
+  criado sem `gitSource` e o bundle não contém `VITE_SUPABASE_URL` nem
+  `VITE_SUPABASE_ANON_KEY`; o deployment de produção antigo ainda contém a
+  configuração embutida e serve o bundle anterior.
+- [x] Reproduzida a falha sem `.env.local`: `resolveSupabaseConfig()` lançava
+  durante o import de `App`, antes do React montar, deixando `#root` vazio.
+- [x] Adicionado `StartupErrorBoundary` e carregamento assíncrono de `App` para
+  substituir a tela branca por um diagnóstico visível e acionável.
+- [x] Validação: `npm test` (36 arquivos, 146 testes), `npx tsc -b --pretty
+  false`, `npm run build`, lint sem erros (avisos React já existentes), login
+  local renderizado e build sem `.env.local` exibindo o fallback de configuração.
+- [ ] Cadastrar `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` nos ambientes
+  Preview e Production da Vercel e publicar um novo Preview; essa configuração
+  externa não foi alterada por esta execução.
+
+### Recuperação de senha — correção local 2026-12-26
+
+- [x] Links `Esqueci minha senha` e `Voltar para entrar` usam texto branco,
+  sublinhado identificável, hover e foco visível em fundo escuro.
+- [x] `RequestPasswordReset` mantém `window.location.origin` e a rota
+  `/redefinir-senha` como `redirectTo`, sem localhost fixo em produção.
+- [x] `ResetPassword` exige callback com `code`, `token_hash` ou `access_token`,
+  valida a sessão retornada pelo Supabase, bloqueia rota sem callback e remove
+  query/hash da URL sem registrar tokens.
+- [x] Após atualizar a senha, o e-mail da sessão recuperada é levado ao login;
+  senha fraca, confirmação divergente, erro do Auth e link expirado continuam
+  tratados em português.
+- [x] Criados `supabase/templates/recovery.html` e o bloco
+  `auth.email.template.recovery` em `supabase/config.jsonc`, com assunto pt-BR,
+  identidade Gestor Pro e `{{ .ConfirmationURL }}`.
+- [x] Testes direcionados: 11/11; suíte frontend: 37 arquivos, 149 testes;
+  TypeScript e build de produção passaram; lint passou com avisos React já
+  existentes.
+- [ ] Cadastrar as variáveis públicas no Preview/Production da Vercel.
+- [ ] Copiar o assunto e HTML de `recovery.html` em Supabase Dashboard →
+  Authentication → Email Templates → Reset Password, confirmar a allowlist da
+  URL `https://gestorpro-green.vercel.app/redefinir-senha` e executar um teste
+  real de recebimento, aceite, troca e novo login. Nenhuma alteração hospedada
+  foi feita nesta execução.
 
 Este checklist acompanha a especificação
 [2026-08-28-supabase-auth-data-migration-design.md](./superpowers/specs/2026-08-28-supabase-auth-data-migration-design.md)
@@ -152,6 +228,64 @@ e backup verificado.
 
 ## Última execução registrada
 
+- Auditoria de senha PostgreSQL do Supabase (2026-12-24): a busca local
+  encontrou `DATABASE_URL` e `DIRECT_URL` somente em `backend/.env`; ambas são
+  conexões diretas na porta 5432 e apontam para um projeto Supabase diferente
+  daquele configurado no frontend. Nenhuma string PostgreSQL por pooler foi
+  encontrada. `frontend/.env.local` contém somente URL da API e chave pública;
+  o endpoint Auth desse projeto respondeu HTTP 200, o que não autentica uma
+  conexão PostgreSQL. A nova senha não foi injetada no ambiente desta execução,
+  então as URLs locais não foram regravadas nem testadas com autenticação para
+  evitar aplicar a credencial do projeto errado. O backend Express é legado e
+  sua URL de destino precisa ser confirmada antes de atualizar essas duas
+  entradas. O painel da Vercel não está conectado a esta sessão; a configuração
+  pública do frontend não usa senha PostgreSQL. No Supabase hospedado, o painel
+  mostra quatro Edge Functions e nenhum segredo customizado; o segredo padrão
+  `SUPABASE_DB_URL` é gerenciado pelo Supabase e atualiza após reset da senha.
+  O painel de migrations mostra as duas migrations anteriormente aplicadas; a
+  migration local `20261224015448_admin_lifecycle_and_team_access.sql` segue
+  pendente. Nenhuma migration ou function foi executada/publicada nesta
+  auditoria.
+
+- Revalidação final da administração e identidade multiempresa (2026-12-23):
+  após as alterações locais, a suíte frontend completa passou com 34 arquivos e
+  141 testes; `npx tsc -b --pretty false` e `npm run build` passaram. Os testes
+  de Edge Functions passaram com 25 casos. `npm run lint` terminou sem erros e
+  reportou cinco avisos React já existentes; o build mantém o aviso do bundle
+  JavaScript acima de 500 kB. `git diff --check` passou. A branch `main` está
+  alinhada com `origin/main` (zero commits à frente); as alterações permanecem
+  no workspace e não foram commitadas nem publicadas. Nenhuma alteração remota
+  de Supabase foi executada nesta validação.
+
+- Administração e identidade multiempresa (2026-12-23): a migration local
+  `20261224015448_admin_lifecycle_and_team_access.sql` adiciona estado confiável
+  `profiles.is_active`, e-mail opcional/vínculo de Auth em `TeamMember` e chave
+  estrangeira composta que impede ligar o membro a um usuário de outra empresa.
+  Helpers de autorização do banco deixam de resolver papel/empresa de perfis
+  inativos, mesmo com JWT ainda válido. O console permite convidar
+  `company_admin`, editar nome/empresa e ativar/desativar sem permitir escolher
+  papel; só `platform_admin` validado no servidor executa essas ações. Convites
+  de staff pelo formulário de responsável criam/vinculam o perfil apenas quando
+  acesso é solicitado; vínculo duplicado é rejeitado. O formulário de equipe
+  aceita cargos personalizados e o administrador da plataforma só convida staff
+  para a empresa selecionada e validada no servidor. Login público usa a marca
+  GestorPro e o console da plataforma usa o mesmo símbolo. Ainda não aplicado
+  nem publicado no Supabase hospedado.
+  Desativar um responsável vinculado também bloqueia o papel staff/tenant; apagar
+  seu registro desativa o perfil vinculado. Validação local: frontend 34
+  arquivos/141 testes; Edge Functions 25 testes; pgTAP 6 arquivos/72 testes;
+  TypeScript e build passaram. Lint passou com cinco
+  avisos React já registrados. Não houve envio real de e-mail. Reenvio de convite
+  vencido e revogação efetiva do token seguem pendentes: desativar o perfil
+  bloqueia o app, mas o token pendente do Supabase Auth pode continuar válido até
+  expirar. Não houve convite real nem login de usuário convidado nesta rodada.
+  Financeiro e fechamento mensal são telas/relatórios calculados dos dados
+  operacionais, sem tabelas financeiras próprias para CRUD separado.
+  Segurança operacional: a execução acidental do runner legado do backend
+  imprimiu a URL configurada com credencial e falhou na conexão antes de acessar
+  o banco. Rotacione a senha do banco e atualize o segredo no ambiente do backend;
+  nenhuma operação de schema foi concluída por esse runner.
+
 - Publicação do console da plataforma (2026-12-23): migration
   `20261222230000_platform_company_lifecycle.sql` aplicada ao projeto de produção
   `xnjtjnundjrginwqmaxa`. Antes da aplicação, o dry-run listou somente essa
@@ -295,3 +429,18 @@ e backup verificado.
 - Task 9–11 e validações externas permanecem pendentes. Não declarar o corte de
   produção concluído sem importação validada em staging, backup verificado,
   matriz RLS e smoke test da Vercel.
+
+- Revisão Gestor Pro (2026-12-24): bloqueado acesso empresarial sem `company_id`
+  válido; `platform_admin` continua sem tenant. Upload de logo agora restringe
+  PNG/JPEG/WEBP, confere magic bytes, MIME, extensão e tamanho real até 10 MiB,
+  mantendo caminhos isolados por empresa. O cadastro de empresa ganhou
+  pré-visualização e upload de logo, persistindo somente `logo_storage_key`;
+  substituição remove a logo antiga apenas após a atualização bem-sucedida.
+  `invite-admin` e `invite-staff` consultam a empresa no servidor e enviam
+  `company_name`, `company_logo_storage_key` e URL assinada temporária como
+  metadata do Supabase Auth. O template local usa esses dados e
+  `{{ .ConfirmationURL }}`. Testes focados de frontend, handlers e build
+  passaram; a suíte completa do Vitest ficou pendente por travamento de workers.
+  Não foram aplicados migrations, publicados Edge Functions, alteradas
+  credenciais/ambiente, feitos deploys, commits ou pushes. O template hospedado
+  no Dashboard Supabase ainda precisa ser conferido manualmente.

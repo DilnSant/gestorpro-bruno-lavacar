@@ -61,7 +61,7 @@ const Layout = () => {
     enabled: needsCompanyFetch,
   });
   const companyName = activeCompany?.name ?? user?.company?.name ?? 'Empresa';
-  const companyLogo = activeCompany?.logo_view_url ?? activeCompany?.logo_url ?? user?.company?.logo_url;
+  const companyLogo = activeCompany?.logo_view_url ?? null;
 
   useEffect(() => setMenuAberto(false), [location.pathname]);
 

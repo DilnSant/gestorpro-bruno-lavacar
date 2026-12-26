@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCompany } from '../context/CompanyContext';
-import { Eye, EyeOff, Lock, Mail } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, ShieldCheck } from 'lucide-react';
 
 const Login = () => {
   const [senha, setSenha] = useState('');
@@ -12,9 +12,9 @@ const Login = () => {
   const { login, authError } = useCompany();
   const navigate = useNavigate();
   const location = useLocation();
-  const locationState = location.state as { passwordReset?: boolean; inviteEmail?: string } | null;
+  const locationState = location.state as { passwordReset?: boolean; inviteEmail?: string; email?: string } | null;
   const inviteEmail = locationState?.inviteEmail;
-  const [email, setEmail] = useState(inviteEmail ?? '');
+  const [email, setEmail] = useState(inviteEmail ?? locationState?.email ?? '');
   const passwordReset = locationState?.passwordReset;
 
   const enviar = async (e: React.FormEvent) => {
@@ -40,16 +40,12 @@ const Login = () => {
     <div className="min-h-screen bg-neutral-950 flex items-center justify-center p-6">
       <div className="w-full max-w-md bg-neutral-900 border border-neutral-800 rounded-2xl shadow-2xl p-8">
         <div className="flex flex-col items-center text-center mb-6">
-          <img
-            src="/images/logo-menor.png"
-            alt="Bruno Lava Car — Estética Automotiva"
-            className="w-36 h-36 object-contain mb-3"
-          />
-          <h1 className="text-xl font-extrabold text-white tracking-tight m-0">
-            Bruno <span className="text-amber-400">Lava Car</span>
+          <div className="platform-brand-icon mb-3" aria-hidden="true"><ShieldCheck size={34} /></div>
+          <h1 className="text-2xl font-extrabold text-white tracking-[0.08em] m-0">
+            GESTOR<span className="text-emerald-400">PRO</span>
           </h1>
           <p className="text-xs text-emerald-400 font-semibold uppercase tracking-widest mt-1 m-0">
-            Estética Automotiva • Acesso Interno
+            Gestão inteligente para sua empresa
           </p>
         </div>
 
@@ -77,7 +73,7 @@ const Login = () => {
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="equipe@brunolavacar.com.br"
+                placeholder="seuemail@empresa.com.br"
                 autoComplete={inviteEmail ? 'off' : 'email'}
                 required
                 className="w-full pl-9 pr-3 py-2.5 rounded-lg bg-neutral-950 border border-neutral-700 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-emerald-500"
@@ -116,13 +112,13 @@ const Login = () => {
         </form>
 
         <p className="mt-4 mb-0 text-center text-sm">
-          <Link to="/recuperar-senha" className="font-semibold text-emerald-400 hover:text-emerald-300">
+          <Link to="/recuperar-senha" className="font-semibold text-white underline decoration-emerald-400 underline-offset-4 hover:text-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">
             Esqueci minha senha
           </Link>
         </p>
 
         <p className="text-center text-xs text-slate-500 mt-6 mb-0">
-          Uso exclusivo da equipe Bruno Lava Car — Florianópolis / SC
+          Acesso seguro ao GestorPro
         </p>
       </div>
     </div>

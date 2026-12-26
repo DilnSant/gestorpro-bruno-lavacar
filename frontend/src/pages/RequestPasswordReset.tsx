@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Mail } from 'lucide-react';
+import { Mail, ShieldCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 export default function RequestPasswordReset() {
@@ -30,7 +30,7 @@ export default function RequestPasswordReset() {
     <main className="min-h-screen bg-neutral-950 flex items-center justify-center p-6">
       <section className="w-full max-w-md rounded-2xl border border-neutral-800 bg-neutral-900 p-8 shadow-2xl">
         <div className="mb-6 text-center">
-          <img src="/images/logo-menor.png" alt="Bruno Lava Car" className="mx-auto mb-3 h-24 w-24 object-contain" />
+          <div className="platform-brand-icon mx-auto mb-3" aria-hidden="true"><ShieldCheck size={34} /></div>
           <h1 className="m-0 text-xl font-extrabold text-white">Recuperar senha</h1>
           <p className="mt-2 mb-0 text-sm text-slate-400">Informe o e-mail da sua conta para receber as instruções.</p>
         </div>
@@ -64,7 +64,7 @@ export default function RequestPasswordReset() {
         )}
 
         <p className="mt-5 mb-0 text-center text-sm">
-          <Link to="/login" className="font-semibold text-emerald-400 hover:text-emerald-300">Voltar para entrar</Link>
+          <Link to="/login" className="font-semibold text-white underline decoration-emerald-400 underline-offset-4 hover:text-emerald-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-400">Voltar para entrar</Link>
         </p>
       </section>
     </main>

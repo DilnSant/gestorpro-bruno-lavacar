@@ -93,6 +93,7 @@ export type Database = {
           display_name: string;
           role: 'platform_admin' | 'company_admin' | 'staff';
           company_id: string | null;
+          is_active: boolean;
           created_at: string;
           updated_at: string;
         },
@@ -101,6 +102,7 @@ export type Database = {
           display_name: string;
           role: 'platform_admin' | 'company_admin' | 'staff';
           company_id?: string | null;
+          is_active?: boolean;
           created_at?: string;
           updated_at?: string;
         },
@@ -109,6 +111,7 @@ export type Database = {
           display_name?: string;
           role?: 'platform_admin' | 'company_admin' | 'staff';
           company_id?: string | null;
+          is_active?: boolean;
           created_at?: string;
           updated_at?: string;
         },
@@ -250,6 +253,8 @@ export type Database = {
           company_id: string;
           name: string;
           role: string;
+          email: string | null;
+          profile_id: string | null;
           phone: string | null;
           commission_percent: number;
           active: boolean;
@@ -261,12 +266,28 @@ export type Database = {
           company_id?: string;
           name: string;
           role: string;
+          email?: string | null;
+          profile_id?: string | null;
           phone?: string | null;
           commission_percent?: number;
           active?: boolean;
           createdAt?: string;
           updatedAt?: string;
-        }
+        },
+        {
+          id?: string;
+          company_id?: string;
+          name?: string;
+          role?: string;
+          email?: string | null;
+          profile_id?: string | null;
+          phone?: string | null;
+          commission_percent?: number;
+          active?: boolean;
+          createdAt?: string;
+          updatedAt?: string;
+        },
+        [Relation<'team_member_profile_same_company_fk', ['profile_id', 'company_id'], 'profiles', ['id', 'company_id']>]
       >;
       Upload: Table<
         {
