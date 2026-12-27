@@ -10,10 +10,10 @@ import {
 
 export type TeamMemberRow = Database['public']['Tables']['TeamMember']['Row'];
 export type TeamMemberDraft = Pick<TeamMemberRow, 'name' | 'role'> &
-  Partial<Pick<TeamMemberRow, 'phone' | 'commission_percent' | 'active'>>;
+  Partial<Pick<TeamMemberRow, 'email' | 'phone' | 'commission_percent' | 'active'>>;
 
 const TEAM_COLUMNS =
-  'id,company_id,name,role,phone,commission_percent,active,createdAt,updatedAt';
+  'id,company_id,name,role,email,profile_id,phone,commission_percent,active,createdAt,updatedAt';
 const ADMIN_ROLES = ['platform_admin', 'company_admin'] as const;
 
 async function getManageableCompany(scope?: QueryScope) {
@@ -30,14 +30,17 @@ function normalizeDraft(input: TeamMemberDraft) {
   const name = input.name.trim();
   const role = input.role.trim();
   const commission = input.commission_percent ?? 0;
+  const email = input.email?.trim().toLowerCase() || null;
   if (!name) throw new Error('O nome do responsável é obrigatório.');
   if (!role) throw new Error('A função do responsável é obrigatória.');
   if (!Number.isFinite(commission) || commission < 0 || commission > 100) {
     throw new Error('A comissão deve estar entre 0 e 100%.');
   }
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Informe um e-mail válido.');
   return {
     name,
     role,
+    email,
     phone: input.phone?.trim() || null,
     commission_percent: commission,
     active: input.active ?? true,
