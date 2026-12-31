@@ -1,7 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import PrintHeaderA4 from './PrintHeaderA4';
 import { formatarData, formatarMoeda } from '../lib/format';
 import type { Item } from '../lib/documents';
 import { rotuloStatus } from './StatusBadge';
+import { useCompany } from '../context/CompanyContext';
+import { getCompany } from '../lib/services/company';
+import { companyIdentityName } from '../lib/companyIdentity';
 
 export type DocumentoImprimivel = {
   tipo: 'OS' | 'ORÇAMENTO';
@@ -28,12 +32,22 @@ export type DocumentoImprimivel = {
 };
 
 const DocumentPrintA4 = ({ doc }: { doc: DocumentoImprimivel }) => {
+  const { user, selectedCompanyId } = useCompany();
+  const companyId = user?.role === 'platform_admin' ? selectedCompanyId : user?.company_id ?? null;
+  const { data: empresa } = useQuery({
+    queryKey: ['company', companyId],
+    queryFn: () => getCompany({ targetCompanyId: companyId }),
+    enabled: Boolean(companyId),
+  });
+  const identityName = companyIdentityName(user, empresa?.name);
+
   return (
     <div className="print-only text-black text-xs leading-relaxed">
       <PrintHeaderA4
         tituloDocumento={doc.tipo === 'OS' ? 'Ordem de Serviço' : 'Orçamento'}
         numeroDocumento={doc.numero}
         subtitulo={`Emissão: ${formatarData(doc.data || new Date())}`}
+        empresa={empresa ?? null}
       />
 
       <div className="grid grid-cols-2 gap-3 mb-4 border border-slate-300 rounded p-3">
@@ -135,7 +149,7 @@ const DocumentPrintA4 = ({ doc }: { doc: DocumentoImprimivel }) => {
 
       <div className="grid grid-cols-2 gap-8 mt-10 pt-4">
         <div className="text-center border-t border-slate-400 pt-1">
-          Bruno Lava Car — Estética Automotiva
+          {identityName}
         </div>
         <div className="text-center border-t border-slate-400 pt-1">
           Assinatura do Cliente ({doc.client_name})

@@ -11,7 +11,9 @@ import {
   type ServiceOrder,
   type ServiceOrderStatus,
 } from '../lib/services/serviceOrders';
+import { getCompany } from '../lib/services/company';
 import { useCompany } from '../context/CompanyContext';
+import { companyIdentityName } from '../lib/companyIdentity';
 import StatusBadge, { rotuloStatus } from '../components/StatusBadge';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
@@ -47,6 +49,13 @@ const ROTULOS_STATUS: Record<ServiceOrderStatus, string> = {
 const ServiceOrders = () => {
   const queryClient = useQueryClient();
   const { user, selectedCompanyId } = useCompany();
+  const identityCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
+  const { data: selectedCompany } = useQuery({
+    queryKey: ['company', identityCompanyId],
+    queryFn: () => getCompany({ targetCompanyId: identityCompanyId }),
+    enabled: Boolean(identityCompanyId),
+  });
+  const identityName = companyIdentityName(user, selectedCompany?.name);
   const podeGerenciar = user?.role !== 'staff';
   const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const [busca, setBusca] = useState('');
@@ -212,7 +221,7 @@ const ServiceOrders = () => {
                 </thead>
                 <tbody>
                   {filtradas.map((os) => {
-                    const msgWhats = `Olá ${os.client_name}! Aqui é da Bruno Lava Car — Estética Automotiva. Sua OS ${os.order_number} (${os.vehicle_plate}) está com status: ${rotuloStatus(os.status)}. Valor total: ${formatarMoeda(os.total_amount)}.`;
+                    const msgWhats = `Olá ${os.client_name}! Aqui é da ${identityName}. Sua OS ${os.order_number} (${os.vehicle_plate}) está com status: ${rotuloStatus(os.status)}. Valor total: ${formatarMoeda(os.total_amount)}.`;
                     return (
                       <tr key={os.id} className="border-b border-slate-100 hover:bg-slate-50">
                         <td className="py-3 px-3 font-mono font-bold text-slate-900">

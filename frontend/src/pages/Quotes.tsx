@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { formatarData, formatarMoeda, whatsappUrl } from '../lib/format';
 import { useCompany } from '../context/CompanyContext';
+import { getCompany } from '../lib/services/company';
+import { companyIdentityName } from '../lib/companyIdentity';
 import { convertQuote, deleteQuote, listQuotes } from '../lib/services/quotes';
 import type { Quote as Orcamento } from '../lib/services/quotes';
 import StatusBadge from '../components/StatusBadge';
@@ -24,6 +26,13 @@ const Quotes = () => {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { user, selectedCompanyId } = useCompany();
+  const identityCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
+  const { data: selectedCompany } = useQuery({
+    queryKey: ['company', identityCompanyId],
+    queryFn: () => getCompany({ targetCompanyId: identityCompanyId }),
+    enabled: Boolean(identityCompanyId),
+  });
+  const identityName = companyIdentityName(user, selectedCompany?.name);
   const targetCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
   const [busca, setBusca] = useState('');
   const [erro, setErro] = useState('');
@@ -157,7 +166,7 @@ const Quotes = () => {
                 </thead>
                 <tbody>
                   {filtrados.map((orc) => {
-                    const msgWhats = `Olá ${orc.client_name}! Segue o orçamento ${orc.quote_number} da Bruno Lava Car para o veículo ${orc.vehicle_plate} no valor total de ${formatarMoeda(orc.total_amount)}.`;
+                    const msgWhats = `Olá ${orc.client_name}! Segue o orçamento ${orc.quote_number} da ${identityName} para o veículo ${orc.vehicle_plate} no valor total de ${formatarMoeda(orc.total_amount)}.`;
                     const podeConverter = orc.status === 'approved';
                     return (
                       <tr key={orc.id} className="border-b border-slate-100 hover:bg-slate-50">

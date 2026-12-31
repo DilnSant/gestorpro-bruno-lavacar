@@ -4,9 +4,11 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Quotes from '../src/pages/Quotes';
 import { useCompany } from '../src/context/CompanyContext';
+import { getCompany } from '../src/lib/services/company';
 import { convertQuote, listQuotes } from '../src/lib/services/quotes';
 
 vi.mock('../src/context/CompanyContext', () => ({ useCompany: vi.fn() }));
+vi.mock('../src/lib/services/company', () => ({ getCompany: vi.fn() }));
 vi.mock('../src/lib/services/quotes', () => ({
   listQuotes: vi.fn(),
   getQuote: vi.fn(),
@@ -103,5 +105,59 @@ describe('página de orçamentos', () => {
         expect(convertQuote).toHaveBeenCalledWith('quote-1', expect.anything()),
       );
     });
+  });
+
+  it.each(['Oficina Horizonte', 'Estética Atlântico'])(
+    'uses the authenticated tenant name in quote messages for %s',
+    async (companyName) => {
+      vi.mocked(useCompany).mockReturnValue({
+        user: {
+          id: 'admin-1',
+          email: 'admin@example.test',
+          name: 'Admin',
+          role: 'company_admin',
+          company_id: 'company-1',
+          company: { name: companyName },
+        } as never,
+        isLoading: false,
+        authError: null,
+        selectedCompanyId: null,
+        login: vi.fn(),
+        logout: vi.fn(),
+        selectCompanyForPlatformAdmin: vi.fn(),
+      });
+      vi.mocked(listQuotes).mockResolvedValue([quote]);
+
+      renderQuotes();
+
+      const link = await screen.findByTitle('Enviar WhatsApp');
+      expect(decodeURIComponent(link.getAttribute('href') ?? '')).toContain(companyName);
+    },
+  );
+
+  it('uses the selected tenant name for a platform administrator', async () => {
+    vi.mocked(useCompany).mockReturnValue({
+      user: {
+        id: 'platform-1',
+        email: 'platform@example.test',
+        name: 'Platform admin',
+        role: 'platform_admin',
+        company_id: null,
+        company: null,
+      },
+      isLoading: false,
+      authError: null,
+      selectedCompanyId: 'company-1',
+      login: vi.fn(),
+      logout: vi.fn(),
+      selectCompanyForPlatformAdmin: vi.fn(),
+    });
+    vi.mocked(getCompany).mockResolvedValue({ name: 'Tenant Selecionado' } as never);
+    vi.mocked(listQuotes).mockResolvedValue([quote]);
+
+    renderQuotes();
+
+    const link = await screen.findByTitle('Enviar WhatsApp');
+    expect(decodeURIComponent(link.getAttribute('href') ?? '')).toContain('Tenant Selecionado');
   });
 });

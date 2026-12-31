@@ -1,6 +1,27 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2026-12-26
+Atualizado em: 2026-12-29
+
+### Isolamento do staging de identidade dinâmica
+
+- `TeamMembers.tsx` contém no índice somente a consulta/identidade da empresa;
+  alterações de convite, e-mail, vínculo e edição de função continuam no
+  worktree, fora do staging.
+- `team-member-access.test.tsx` staged contém somente os casos do nome da
+  empresa autenticada, GestorPro sem tenant e tenant supervisionado. Os testes
+  de salvar membro e enviar convite permanecem preservados fora do índice.
+- `TeamMembers.tsx` staged não chama `inviteStaff` com três argumentos; a
+  assinatura de dois argumentos em `team.ts` não foi alterada nem staged.
+- TypeScript (`npx tsc -b --pretty false`) passou numa cópia temporária
+  materializada de HEAD mais o diff staged. Quatro arquivos de teste de
+  identidade passaram nessa cópia: 4 arquivos, 24/24 testes. Valores públicos
+  fictícios foram usados só no processo. A suíte completa, lint e build não
+  foram repetidos para o snapshot isolado; os resultados anteriores de 26/26 e
+  172/172 correspondem ao worktree completo.
+- Há 13 caminhos staged para esta entrega; as demais alterações staged,
+  unstaged e untracked foram preservadas fora do escopo. `git diff --check` e
+  `git diff --cached --check` passaram. Não houve commit, push, migration, SQL
+  remoto, publicação de função ou deploy.
 
 ### Auditoria dos deployments Vercel — 2026-12-26
 

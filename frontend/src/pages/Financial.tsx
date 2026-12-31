@@ -2,12 +2,21 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, DollarSign, TrendingUp, Wallet } from 'lucide-react';
 import { formatarData, formatarMoeda } from '../lib/format';
 import { getFinancialReport } from '../lib/services/reports';
+import { getCompany } from '../lib/services/company';
 import { useCompany } from '../context/CompanyContext';
+import { companyIdentityName } from '../lib/companyIdentity';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 
 const Financial = () => {
-  const { selectedCompanyId } = useCompany();
+  const { user, selectedCompanyId } = useCompany();
+  const identityCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
+  const { data: selectedCompany } = useQuery({
+    queryKey: ['company', identityCompanyId],
+    queryFn: () => getCompany({ targetCompanyId: identityCompanyId }),
+    enabled: Boolean(identityCompanyId),
+  });
+  const identityName = companyIdentityName(user, selectedCompany?.name);
   const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const { data, isLoading } = useQuery({
     queryKey: ['financial', selectedCompanyId],
@@ -46,7 +55,7 @@ const Financial = () => {
       <div>
         <h1 className="text-2xl font-extrabold text-slate-900 m-0">Financeiro</h1>
         <p className="text-sm text-slate-500 mt-1 mb-0">
-          Visão geral do faturamento acumulado, mensal e ticket médio da Bruno Lava Car.
+          Visão geral do faturamento acumulado, mensal e ticket médio de {identityName}.
         </p>
       </div>
 

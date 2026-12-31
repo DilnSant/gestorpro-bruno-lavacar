@@ -2,7 +2,9 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Edit, MailPlus, Plus, Trash2, UserCheck, X } from 'lucide-react';
 import { deleteTeamMember, inviteStaff, listTeamMembers, saveTeamMember, type TeamMemberDraft, type TeamMemberRow } from '../lib/services/team';
+import { getCompany } from '../lib/services/company';
 import { useCompany } from '../context/CompanyContext';
+import { companyIdentityName } from '../lib/companyIdentity';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
 
@@ -11,6 +13,13 @@ const FUNCOES = ['Lavador', 'Polidor', 'Detalhador', 'Higienizador', 'Gerente'];
 const TeamMembers = () => {
   const queryClient = useQueryClient();
   const { user, selectedCompanyId } = useCompany();
+  const identityCompanyId = user?.role === 'platform_admin' ? selectedCompanyId : null;
+  const { data: selectedCompany } = useQuery({
+    queryKey: ['company', identityCompanyId],
+    queryFn: () => getCompany({ targetCompanyId: identityCompanyId }),
+    enabled: Boolean(identityCompanyId),
+  });
+  const identityName = companyIdentityName(user, selectedCompany?.name);
   const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const [modalAberto, setModalAberto] = useState(false);
   const [conviteAberto, setConviteAberto] = useState(false);
@@ -119,7 +128,7 @@ const TeamMembers = () => {
             Equipe / Responsáveis
           </h1>
           <p className="text-sm text-slate-500 mt-1 mb-0">
-            Lavadores, polidores, detalhadores e higienizadores da Bruno Lava Car.
+            Lavadores, polidores, detalhadores e higienizadores de {identityName}.
           </p>
         </div>
         <button

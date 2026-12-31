@@ -1,41 +1,48 @@
-import { useCompany } from '../context/CompanyContext';
+import type { CompanySettings } from '../lib/services/company';
 
 type PrintHeaderA4Props = {
   tituloDocumento: string;
   numeroDocumento?: string;
   subtitulo?: string;
+  empresa?: CompanySettings | null;
 };
 
-const PrintHeaderA4 = ({ tituloDocumento, numeroDocumento, subtitulo }: PrintHeaderA4Props) => {
-  const { user } = useCompany();
-  const empresa = user?.company;
+const PrintHeaderA4 = ({ tituloDocumento, numeroDocumento, subtitulo, empresa }: PrintHeaderA4Props) => {
+  const identityName = empresa?.name?.trim() || 'GestorPro';
+  const descriptors = [empresa?.slogan, empresa?.city_state].filter(Boolean);
+  const contacts = [
+    empresa?.phone ? `WhatsApp: ${empresa.phone}` : null,
+    empresa?.website ? `Site: ${empresa.website}` : null,
+  ].filter(Boolean);
+  const social = [
+    empresa?.instagram ? `Instagram: ${empresa.instagram}` : null,
+    empresa?.facebook ? `Facebook: ${empresa.facebook}` : null,
+  ].filter(Boolean);
 
   return (
     <div className="border-b-2 border-emerald-600 pb-3 mb-4">
       <div className="bg-neutral-950 text-white rounded-md p-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <img
-            src="/images/logo-menor.png"
-            alt="Bruno Lava Car"
-            className="w-16 h-16 object-contain rounded bg-black"
-          />
+          {empresa?.logo_view_url && (
+            <img
+              src={empresa.logo_view_url}
+              alt={`Logo ${identityName}`}
+              className="w-16 h-16 object-contain rounded bg-black"
+            />
+          )}
           <div>
             <h1 className="text-lg font-extrabold tracking-tight text-white m-0">
-              {empresa?.name || 'Bruno Lava Car — Estética Automotiva'}
+              {identityName}
             </h1>
-            <p className="text-xs text-amber-400 font-semibold uppercase tracking-wider m-0">
-              {empresa?.slogan || 'Estética Automotiva'} — {empresa?.city_state || 'Florianópolis / SC'}
-            </p>
+            {descriptors.length > 0 && (
+              <p className="text-xs text-amber-400 font-semibold uppercase tracking-wider m-0">
+                {descriptors.join(' — ')}
+              </p>
+            )}
             <div className="text-[11px] text-slate-300 mt-1 space-y-0.5">
               {empresa?.address && <p className="m-0">{empresa.address}</p>}
-              <p className="m-0">
-                {empresa?.phone ? `WhatsApp: ${empresa.phone} • ` : ''}
-                Site: {empresa?.website || 'www.brunolavacar.com.br'}
-              </p>
-              <p className="m-0">
-                Instagram: {empresa?.instagram || '@bruno_lavacar'} • Facebook:{' '}
-                {empresa?.facebook || '/brunolavacarfloripa'}
-              </p>
+              {contacts.length > 0 && <p className="m-0">{contacts.join(' • ')}</p>}
+              {social.length > 0 && <p className="m-0">{social.join(' • ')}</p>}
             </div>
           </div>
         </div>

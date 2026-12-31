@@ -1,4 +1,4 @@
-# Bruno Lava Car — documentação do projeto
+# GestorPro — documentação do projeto
 
 Este diretório reúne as instruções de execução, o estado atual do projeto e as
 especificações de arquitetura. Leia primeiro [AGENTS.md](./AGENTS.md) e
@@ -25,6 +25,21 @@ Especificações e implementação:
 - [Deploy Vercel do frontend Supabase](../DEPLOY.md)
 - [Fluxo de aceite de convite por e-mail](./superpowers/specs/2026-12-11-supabase-invite-acceptance-flow-design.md)
 - [Fluxo de recuperação de senha](./superpowers/specs/2026-12-21-supabase-password-recovery-design.md)
+
+## Estado desta cópia local — 2026-12-31
+
+As telas de equipe, OS, orçamentos e financeiro usam a identidade dinâmica do
+tenant. Os documentos A4 de OS e orçamento usam os dados da empresa; o
+`platform_admin` sem tenant vê a identidade institucional GestorPro. No snapshot
+staged isolado, `npx tsc -b --pretty false` passou e os quatro arquivos de teste
+direcionados passaram (24/24). A suíte completa, lint e build não foram
+executados contra o snapshot staged.
+
+O staging seletivo contém 13 caminhos de identidade dinâmica. `TeamMembers.tsx`
+e `team-member-access.test.tsx` no índice contêm somente mudanças e testes de
+identidade; alterações de convite, e-mail, vínculo e função permanecem
+preservadas no worktree. `team.ts` não está staged. Não houve commit, push,
+migrations, SQL remoto, publicação de Edge Functions ou deploy.
 
 O frontend já não depende das rotas Express; o backend permanece no repositório
 somente como legado até a migração de dados e o rollback seguro serem validados.
