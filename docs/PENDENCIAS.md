@@ -1,6 +1,25 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2027-01-01
+Atualizado em: 2027-01-02
+
+## Auditoria externa, CI do frontend e arquitetura documentada — 2027-01-02
+
+- [x] Conferência somente-leitura da Vercel: produção READY no commit
+  `47d0572`, build só do frontend, domínio `gestorpro-dun.vercel.app`.
+  A URL `gestorpro-green.vercel.app` de relatórios antigos serve bundle
+  diferente e não é domínio deste projeto.
+- [x] Backend Express/Prisma confirmado fora do ar e mantido no repositório
+  por decisão do Dilney; estado registrado em `docs/ARQUITETURA.md`.
+- [x] Testes do frontend herméticos: variáveis fictícias do Supabase no
+  `vitest.config.mts`, sem depender de ambiente real.
+- [x] CI do frontend em `.github/workflows/frontend.yml` (lint, testes e
+  build em push na `main` e em pull requests).
+- [ ] Inventário somente-leitura do Supabase remoto (schema, RLS, RPCs,
+  Edge Functions e Auth) comparado às migrations versionadas.
+- [ ] Testes autenticados controlados com duas empresas e três papéis;
+  preview da Vercel usa o Supabase de produção, então exige cuidado ou
+  ambiente separado.
+- [ ] Code-splitting do chunk principal do frontend (acima de 500 kB).
 
 ## Correção de concorrência e atomicidade de convites — 2027-01-01
 
