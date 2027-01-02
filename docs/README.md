@@ -26,20 +26,96 @@ Especificações e implementação:
 - [Fluxo de aceite de convite por e-mail](./superpowers/specs/2026-12-11-supabase-invite-acceptance-flow-design.md)
 - [Fluxo de recuperação de senha](./superpowers/specs/2026-12-21-supabase-password-recovery-design.md)
 
-## Estado desta cópia local — 2026-12-31
+## Estado desta cópia local — 2027-01-01
 
-As telas de equipe, OS, orçamentos e financeiro usam a identidade dinâmica do
-tenant. Os documentos A4 de OS e orçamento usam os dados da empresa; o
-`platform_admin` sem tenant vê a identidade institucional GestorPro. No snapshot
-staged isolado, `npx tsc -b --pretty false` passou e os quatro arquivos de teste
-direcionados passaram (24/24). A suíte completa, lint e build não foram
-executados contra o snapshot staged.
+Correção local mais recente (2026-12-29): as telas de equipe, OS, orçamentos e
+financeiro usam a identidade do tenant autenticado/selecionado, e mensagens de
+OS e orçamento acompanham essa identidade. A auditoria também corrigiu os
+cabeçalhos e rodapés de documentos impressos: logo e contatos vêm do registro da
+empresa selecionada, sem tenant o fallback é GestorPro, e nenhum dado de outra
+empresa é reutilizado. Na validação frontend desta revisão, os quatro testes
+direcionados passaram (26/26) e a suíte completa passou com valores públicos
+fictícios somente no processo (39 arquivos/172 testes), no worktree completo da
+execução anterior — esse resultado não representa validação do índice isolado.
+Na validação do snapshot staged isolado antes do commit,
+`npx tsc -b --pretty false` passou e os quatro arquivos direcionados de
+identidade passaram com 24/24 testes. A suíte completa, lint e build não foram
+repetidos nesse snapshot. O build anterior avisou que um chunk excede 500 kB;
+lint anterior terminou sem erros e com sete
+avisos React. Edge Functions e contratos SQL não foram reexecutados nesta
+revisão. A suíte backend e pgTAP não foram executados porque o harness backend
+aplica migrations. A migration de ciclo de vida e a reconciliação histórica de
+`TeamMember.profile_id` seguem bloqueadas; evidências atuais estão em
+[PENDENCIAS.md](./PENDENCIAS.md).
 
-O staging seletivo contém 13 caminhos de identidade dinâmica. `TeamMembers.tsx`
-e `team-member-access.test.tsx` no índice contêm somente mudanças e testes de
-identidade; alterações de convite, e-mail, vínculo e função permanecem
-preservadas no worktree. `team.ts` não está staged. Não houve commit, push,
-migrations, SQL remoto, publicação de Edge Functions ou deploy.
+O checkout independente está em `gestorpro-github`, branch `main`. A entrega
+seletiva foi commitada como `1f2dc1a8df4ca7881dbb6bf0dd9c600349a815db`, com a
+mensagem `fix: implement dynamic company identity`: exatamente 13 arquivos,
+654 inserções e 30 remoções. Após o commit, o índice ficou sem arquivos staged;
+as alterações unstaged e untracked foram preservadas, incluindo
+`frontend/src/lib/services/team.ts`, que não entrou no commit. Não houve push,
+deploy nem alteração remota.
+
+Em 2027-01-01, o worktree recebeu uma revisão local de concorrência e acesso para
+convites. A arquitetura reserva o responsável por token antes de Auth, usa uma
+transação PostgreSQL para perfil, vínculo e consumo da reserva, e não resolve o
+tenant de um staff sem vínculo ativo na mesma empresa. O envio Auth continua fora
+da transação. Como Supabase Auth não oferece exclusão condicional ligada ao token
+da operação, o fluxo não exclui identidades automaticamente. Se Auth criou uma
+identidade, mas o perfil/vínculo não foi confirmado, ela permanece sem perfil e
+sem acesso ao tenant; a reserva fica marcada para reconciliação administrativa.
+O fluxo não relata sucesso sem confirmar a transação e não revela e-mail, token
+ou dados internos nos logs/respostas. Esses arquivos continuam apenas no
+worktree local.
+
+O evento Auth `PASSWORD_RECOVERY` atualiza o contexto com a sessão recebida,
+limpa estado de usuário anterior quando não há sessão ou a identidade mudou, e
+não inicia o provisionamento normal de empresa nem redireciona para o app antes
+da tela `ResetPassword` concluir o fluxo. Os demais eventos Auth mantêm o
+comportamento normal.
+
+Validações reproduzidas nesta etapa: `invitation_security.test.sql` passou 33/33
+e `team_member_access.test.sql` passou 18/18 em PostgreSQL local descartável;
+`invitation-concurrency.test.mjs` passou 2/2 com conexões independentes. O
+Vitest passou 39 arquivos/180 testes; TypeScript e build frontend passaram; os
+testes Node Auth/Edge passaram 51/51; contratos estáticos passaram 15/15; e a
+suíte backend passou 95/95 em PostgreSQL descartável. A instalação limpa do
+monorepo com `npm ci`, a instalação Vercel em `frontend/` com
+`npm install --workspaces=false` e `npm ci --workspaces=false`, e o build Vite
+após instalação limpa passaram. A versão inicial de `frontend/package-lock.json`
+falhava no install da Vercel por não refletir o manifest; o lock foi atualizado
+localmente e os comandos foram repetidos com ele. `git diff --check` e
+`git diff --cached --check` passaram.
+
+O PostgreSQL 17 de testes foi criado para esta validação, isolado sem portas,
+volume persistente ou rede externa; o PostgreSQL 16 do harness backend foi outro
+container temporário com bind somente em `127.0.0.1`. Nenhum container
+preexistente foi utilizado. O bootstrap local veio das definições relevantes de
+`supabase/schema_bruno_lavacar.sql`, com shim temporário para objetos de
+Supabase Storage que a imagem PostgreSQL vanilla não fornece; isso não valida o
+schema hospedado. Nenhuma migration Supabase foi aplicada; o harness backend
+executou as migrations Prisma locais apenas no schema `teste` do PostgreSQL
+descartável separado. A migration
+`../supabase/migrations/20261224015448_admin_lifecycle_and_team_access.sql`
+continua bloqueada, e a compatibilidade do schema remoto não foi consultada nem
+validada.
+
+O frontend não usa `/api`; [api/index.ts](../api/index.ts) e o Express são
+legado. A recomendação local para Vercel é Root Directory `frontend/`, preset
+Vite, Install Command `npm run vercel-install`, Build Command
+`npm run vercel-build`, Output Directory `dist`, e inclusão de arquivos fora do
+Root Directory habilitada, pois o `xlsx` instalado é
+`file:../vendor/xlsx-0.20.3.tgz`. As variáveis de build são
+`VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (sem registrar valores). O
+`vercel.json` da raiz ainda descreve o deploy legado com a API Express; o painel
+Vercel e a branch de produção não foram consultados, então essa configuração
+recomendada ainda precisa ser confirmada antes de publicar.
+
+Os registros de deployments, configurações hospedadas e convites reais abaixo
+são históricos de verificações anteriores, não foram revalidados nesta revisão
+e não devem ser tratados como confirmação do estado remoto atual. A identidade
+do SUPER_ADMIN e as configurações Auth/Resend continuam pendentes de validação
+autorizada no Supabase.
 
 O frontend já não depende das rotas Express; o backend permanece no repositório
 somente como legado até a migração de dados e o rollback seguro serem validados.
@@ -108,8 +184,9 @@ continuam associados ao SHA `e222a6627562ecea0e317ca887c0e39bb3a5a494`. O domín
 `gestorpro-dun.vercel.app` está no redeploy de produção atual e ainda entrega o
 título antigo da Bruno Lava Car. A Vercel já lista `VITE_SUPABASE_URL` e
 `VITE_SUPABASE_ANON_KEY` nos ambientes Preview e Production, mas essas variáveis
-só serão incorporadas ao bundle de um deployment criado a partir de um novo
-commit. A publicação correta aguarda commit seletivo e autorização explícita.
+só serão incorporadas ao bundle de um deployment criado a partir de um commit.
+O commit local seletivo da identidade foi concluído em 2026-12-31; não houve
+push, deploy nem alteração remota, e a publicação continua pendente.
 Em 2026-12-21, a página de login da Vercel respondeu HTTP 200, mas a conexão com
 `xnjtjnundjrginwqmaxa.supabase.co` chegou a falhar com DNS
 `NXDOMAIN`/`ERR_NAME_NOT_RESOLVED`. Na verificação posterior, o DNS voltou a
@@ -121,8 +198,12 @@ O console de administradores permite convidar um `company_admin`, editar nome e
 empresa, e ativar/desativar contas sem expor controles de papel ao navegador.
 `profiles.is_active` bloqueia o papel RLS e a resolução de tenant mesmo quando
 uma sessão Auth antiga ainda existe. Responsáveis operacionais podem manter um
-e-mail opcional e pedir convite de acesso; a relação com o perfil Supabase usa
-uma chave composta que exige a mesma empresa. Cargos da equipe são editáveis e
+e-mail opcional; o convite só pode ser solicitado pelo formulário de um
+responsável já salvo e o servidor exige o `team_member_id` persistido. Quando o
+responsável tem e-mail cadastrado, o endereço do convite deve corresponder após
+normalização; quando não tem, o administrador informa um endereço válido. A
+relação com o perfil Supabase usa uma chave composta que exige a mesma empresa.
+Cargos da equipe são editáveis e
 podem ser personalizados. Desativar o membro bloqueia role e tenant para o staff
 vinculado; excluir seu registro desativa o perfil Auth. A
 tela pública de login usa a
@@ -178,6 +259,56 @@ Essas alterações estão no workspace, ainda não publicadas no Supabase. A mig
 revisão e implantação. Reenvio de convite expirado e revogação do token pendente
 não estão implementados; desativar um perfil bloqueia o acesso ao app, mas não
 invalida o link Auth já enviado.
+
+### Identidade institucional e acesso (auditoria local de 2026-12-29)
+
+- A identidade institucional efetiva é a conta Auth canônica
+  `dilneysantos.developer@gmail.com`, com perfil `platform_admin` e
+  `profiles.is_active IS TRUE`. A autorização é revalidada no banco, nas Edge
+  Functions e no backend Express legado; o papel salvo sozinho não concede
+  acesso institucional.
+- `invite-admin` é reservado à identidade institucional e cria somente
+  administradores de uma empresa resolvida no servidor. `invite-staff` aceita
+  somente `company_admin` ativo e deriva o tenant do perfil autenticado. O
+  cliente não escolhe papel nem empresa de destino.
+- A proteção SQL correspondente está preparada na migration
+  `../supabase/migrations/20261227_canonical_platform_admin_identity.sql` e no
+  schema bootstrap, mas não foi aplicada nesta etapa. Portanto, a garantia
+  efetiva em produção e o estado dos perfis remotos ainda dependem de revisão,
+  execução autorizada e validação no Supabase.
+- A implementação local também cobre a identidade GestorPro no favicon e
+  convites institucionais, e o callback de recuperação com code, token hash ou
+  evento `PASSWORD_RECOVERY`. E-mail real, allowlist de redirects e template
+  hospedado não foram alterados nem validados nesta etapa.
+
+### Convites vinculados à equipe e dependências de schema
+
+- O convite de acesso a staff parte do formulário de responsável: a tela salva
+  primeiro o responsável e usa o `id`, nome e e-mail retornados pela gravação.
+  Não há formulário de convite avulso. `team_member_id` é obrigatório também
+  na Edge Function; ela deriva a empresa do perfil `company_admin` autenticado,
+  rejeita `company_id` enviado pelo cliente e valida empresa, atividade, vínculo
+  anterior e e-mail normalizado. `platform_admin` não pode usar esse fluxo.
+- A função não exclui automaticamente identidades Auth, inclusive identidades
+  preexistentes. Se a identidade Auth for criada, mas perfil e vínculo não forem
+  confirmados, ela permanece sem perfil/vínculo de tenant e sem acesso aos dados
+  da empresa; a operação é registrada para reconciliação administrativa. A
+  exclusão de responsável só informa sucesso quando o Supabase retorna a linha
+  excluída.
+- A compatibilidade local foi verificada com Vitest direcionado (14/14), testes
+  locais do handler Edge (23/23), contrato estático do schema (9/9) e TypeScript
+  do frontend e checagem TypeScript estrita do handler/testes Edge. Deno não
+  está instalado, então a execução usou Node; nenhum teste aplicou migration
+  nem acessou banco remoto.
+- A migration
+  `../supabase/migrations/20261224015448_admin_lifecycle_and_team_access.sql`
+  permanece não aplicada. Ela adiciona `profiles.is_active` sem default, aborta
+  se houver estado `NULL` e só depois configura `DEFAULT true` para novos
+  registros e `NOT NULL`, preservando os valores existentes conhecidos. Em
+  tabela populada sem estado histórico reconciliado, o gate deve falhar. A
+  liberação ainda depende de inventário autorizado somente leitura, reconciliação
+  aprovada de perfis/vínculos por empresa e validação das constraints; testes
+  locais não confirmam schema ou comportamento remoto.
 
 ## Regras de dados
 

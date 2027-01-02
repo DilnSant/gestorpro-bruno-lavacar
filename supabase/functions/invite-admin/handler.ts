@@ -1,17 +1,50 @@
+import { isCanonicalPlatformAdmin, type AuthIdentity } from '../_shared/authorization.ts';
+import {
+  runReservedInvitation,
+  type InvitationIdentity,
+  type InvitationReservation,
+} from '../_shared/invitation-workflow.ts';
+
 export type AdminProfileInput = {
   id: string;
   display_name: string;
   role: 'company_admin';
   company_id: string;
 };
+export type InviteBranding = {
+  invite_kind?: 'company_admin' | 'staff';
+  company_name: string;
+  company_logo_storage_key: string | null;
+  company_logo_url: string | null;
+};
 
 export type InviteAdminDependencies = {
-  authenticate: (token: string) => Promise<{ id: string } | null>;
-  getProfile: (userId: string) => Promise<{ role: string } | null>;
-  companyExists: (companyId: string) => Promise<boolean>;
-  inviteUser: (email: string, name: string, redirectTo: string) => Promise<{ id: string }>;
-  createProfile: (profile: AdminProfileInput) => Promise<void>;
-  deleteInvitedUser: (userId: string) => Promise<void>;
+  authenticate: (token: string) => Promise<AuthIdentity | null>;
+  getProfile: (userId: string) => Promise<{ role: string; is_active: boolean } | null>;
+  getCompany: (companyId: string) => Promise<InviteBranding | null>;
+  reserve: (actorUserId: string, email: string, companyId: string) => Promise<InvitationReservation | null>;
+  markAuthStarted: (operationToken: string) => Promise<boolean>;
+  inviteUser: (
+    email: string,
+    name: string,
+    redirectTo: string,
+    branding: InviteBranding,
+    operationToken: string,
+  ) => Promise<InvitationIdentity>;
+  recordAuthResult: (
+    operationToken: string,
+    authUserId: string,
+    identitySource: InvitationIdentity['source'],
+  ) => Promise<boolean>;
+  finalize: (operationToken: string, authUserId: string, displayName: string) => Promise<boolean>;
+  verifyFinalized: (operationToken: string, authUserId: string) => Promise<boolean>;
+  release: (operationToken: string, authIdentityAbsent: boolean, stage: string) => Promise<void>;
+  markReconciliation: (
+    operationToken: string,
+    stage: string,
+    code: string,
+    authUserId?: string,
+  ) => Promise<void>;
   reportError?: (stage: string, error: unknown) => void;
 };
 
@@ -32,7 +65,6 @@ function respond(status: number, body?: Record<string, unknown>) {
     headers: { ...CORS_HEADERS, ...(body ? { 'Content-Type': 'application/json' } : {}) },
   });
 }
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -46,15 +78,21 @@ export function createInviteAdminHandler(dependencies: InviteAdminDependencies) 
     const token = (request.headers.get('authorization') ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) return respond(401, { error: 'Autenticação obrigatória.' });
 
-    let user: { id: string } | null;
-    try { user = await dependencies.authenticate(token); } catch (error) {
+    let user: AuthIdentity | null;
+    try {
+      user = await dependencies.authenticate(token);
+    } catch (error) {
       dependencies.reportError?.('authenticate', error);
       return respond(500, { error: 'Não foi possível validar a sessão.' });
     }
     if (!user) return respond(401, { error: 'Sessão inválida ou expirada.' });
 
     let input: unknown;
-    try { input = await request.json(); } catch { return respond(400, { error: 'O corpo da requisição deve ser JSON válido.' }); }
+    try {
+      input = await request.json();
+    } catch {
+      return respond(400, { error: 'O corpo da requisição deve ser JSON válido.' });
+    }
     if (!isRecord(input) || Object.keys(input).some((key) => !['company_id', 'email', 'name'].includes(key))) {
       return respond(400, { error: 'Dados do convite inválidos.' });
     }
@@ -68,33 +106,42 @@ export function createInviteAdminHandler(dependencies: InviteAdminDependencies) 
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond(400, { error: 'Informe um e-mail válido.' });
     if (!name || name.length > 120) return respond(400, { error: 'O nome deve ter entre 1 e 120 caracteres.' });
 
+    let profile: { role: string; is_active: boolean } | null;
     try {
-      const profile = await dependencies.getProfile(user.id);
-      if (profile?.role !== 'platform_admin') return respond(403, { error: 'Somente o administrador principal pode convidar administradores.' });
-      if (!await dependencies.companyExists(companyId)) return respond(404, { error: 'A empresa selecionada não foi encontrada.' });
+      profile = await dependencies.getProfile(user.id);
     } catch (error) {
-      dependencies.reportError?.('authorize-or-company', error);
-      return respond(500, { error: 'Não foi possível validar a empresa e as permissões.' });
+      dependencies.reportError?.('load-profile', error);
+      return respond(500, { error: 'Não foi possível validar as permissões.' });
+    }
+    if (!isCanonicalPlatformAdmin(user, profile)) {
+      return respond(403, { error: 'Somente o administrador principal pode convidar administradores.' });
     }
 
-    let invitedUserId: string | null = null;
-    try {
-      const invited = await dependencies.inviteUser(email, name, `${origin}/aceitar-convite`);
-      invitedUserId = invited.id;
-      await dependencies.createProfile({ id: invited.id, display_name: name, role: 'company_admin', company_id: companyId });
-    } catch (error) {
-      const code = typeof error === 'object' && error !== null && 'code' in error ? String(error.code) : '';
-      dependencies.reportError?.(invitedUserId ? 'create-profile' : 'invite-user', error);
-      if (invitedUserId) {
-        try { await dependencies.deleteInvitedUser(invitedUserId); } catch (cleanupError) {
-          dependencies.reportError?.('cleanup-invited-user', cleanupError);
-        }
-      }
-      if (['email_exists', 'user_already_exists', '23505'].includes(code)) {
-        return respond(409, { error: 'Já existe uma conta com este e-mail. Use outro endereço ou solicite a recuperação de senha.' });
-      }
-      return respond(500, { error: 'Não foi possível concluir o convite.' });
-    }
-    return respond(201, { invited: true });
+    let branding: InviteBranding | null = null;
+    const result = await runReservedInvitation({
+      reserve: () => dependencies.reserve(user.id, email, companyId),
+      prepare: async (reservation) => {
+        branding = await dependencies.getCompany(reservation.company_id);
+        if (!branding) throw new Error('Company unavailable.');
+      },
+      markAuthStarted: dependencies.markAuthStarted,
+      inviteUser: (operationToken) => {
+        if (!branding) throw new Error('Invitation branding was not resolved.');
+        return dependencies.inviteUser(
+          email,
+          name,
+          `${origin}/aceitar-convite`,
+          { ...branding, invite_kind: 'company_admin', company_logo_storage_key: null, company_logo_url: null },
+          operationToken,
+        );
+      },
+      recordAuthResult: dependencies.recordAuthResult,
+      finalize: (operationToken, authUserId) => dependencies.finalize(operationToken, authUserId, name),
+      verifyFinalized: dependencies.verifyFinalized,
+      release: dependencies.release,
+      markReconciliation: dependencies.markReconciliation,
+      reportError: dependencies.reportError,
+    });
+    return respond(result.status, 'invited' in result ? { invited: true } : { error: result.error });
   };
 }

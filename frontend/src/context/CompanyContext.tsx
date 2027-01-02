@@ -35,6 +35,7 @@ export type Usuario = {
 
 export type ContextoEmpresa = {
   user: Usuario | null;
+  recoveryUserId: string | null;
   isLoading: boolean;
   authError: string | null;
   selectedCompanyId: string | null;
@@ -102,6 +103,7 @@ function aplicarEmpresa(empresa: Empresa | null) {
 
 export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<Usuario | null>(null);
+  const [recoveryUserId, setRecoveryUserId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState<string | null>(null);
@@ -150,9 +152,22 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        authEvents += 1;
+        generation += 1;
+        const authUserId = session?.user?.id;
+        setRecoveryUserId(typeof authUserId === 'string' && authUserId.length > 0 ? authUserId : null);
+        setUser(null);
+        setSelectedCompanyId(null);
+        setAuthError(null);
+        aplicarEmpresa(null);
+        setIsLoading(false);
+        return;
+      }
       authEvents += 1;
       generation += 1;
+      setRecoveryUserId(null);
       void restoreSession(session?.user ?? null, generation);
     });
 
@@ -164,7 +179,10 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
         generation += 1;
         if (error) {
           setUser(null);
+          setRecoveryUserId(null);
+          setSelectedCompanyId(null);
           setAuthError(mensagemErro(error));
+          aplicarEmpresa(null);
           setIsLoading(false);
           return;
         }
@@ -173,7 +191,10 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
       .catch((error: unknown) => {
         if (!active || initialAuthEvents !== authEvents) return;
         setUser(null);
+        setRecoveryUserId(null);
+        setSelectedCompanyId(null);
         setAuthError(mensagemErro(error));
+        aplicarEmpresa(null);
         setIsLoading(false);
       });
 
@@ -198,12 +219,14 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
         throw new Error('Esta conta não está provisionada ou a empresa está pendente, inativa ou arquivada.');
       }
       setUser(nextUser);
+      setRecoveryUserId(null);
       setSelectedCompanyId(null);
       setAuthError(null);
       aplicarEmpresa(nextUser.company);
     } catch (error) {
       const message = mensagemErro(error);
       setUser(null);
+      setRecoveryUserId(null);
       setSelectedCompanyId(null);
       setAuthError(message);
       aplicarEmpresa(null);
@@ -221,6 +244,7 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
       throw new Error(message);
     }
     setUser(null);
+    setRecoveryUserId(null);
     setSelectedCompanyId(null);
     setAuthError(null);
     aplicarEmpresa(null);
@@ -238,6 +262,7 @@ export const CompanyProvider: React.FC<{ children: React.ReactNode }> = ({ child
     <CompanyContext.Provider
       value={{
         user,
+        recoveryUserId,
         isLoading,
         authError,
         selectedCompanyId,

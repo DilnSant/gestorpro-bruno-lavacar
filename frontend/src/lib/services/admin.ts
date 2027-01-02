@@ -18,7 +18,9 @@ export type AdminCompany = Pick<
 
 const COMPANY_COLUMNS = 'id,name,trade_name,legal_name,logo_storage_key,logo_url,primary_color,phone,email,address,cnpj,status,createdAt';
 
-export type AdminCompanyDraft = Pick<CompanyRow, 'name' | 'trade_name' | 'legal_name' | 'cnpj' | 'phone' | 'email' | 'address' | 'status'>;
+export type AdminCompanyDraft = Pick<CompanyRow, 'name' | 'trade_name' | 'legal_name' | 'cnpj' | 'phone' | 'email' | 'address' | 'status'> & {
+  logo_storage_key?: CompanyRow['logo_storage_key'];
+};
 export type PlatformUser = {
   id: string;
   email: string;
@@ -29,7 +31,10 @@ export type PlatformUser = {
   invitedAt: string | null;
   confirmedAt: string | null;
   invitationPending: boolean;
+  isActive: boolean;
 };
+
+export type PlatformCompanyChoice = Pick<CompanyRow, 'id' | 'name'>;
 
 function validateCompanyDraft(input: AdminCompanyDraft): AdminCompanyDraft {
   const normalized = {
@@ -87,7 +92,7 @@ export async function listAdminCompanies(): Promise<AdminCompany[]> {
       ]);
       return {
         ...company,
-        logoViewUrl: company.logo_storage_key ? await createSignedFileUrl(company.logo_storage_key) : company.logo_url,
+        logoViewUrl: company.logo_storage_key ? await createSignedFileUrl(company.logo_storage_key) : null,
         adminName: adminByCompany.get(company.id)?.name ?? null,
         adminEmail: adminByCompany.get(company.id)?.email ?? null,
         stats: { clients, vehicles, serviceOrders, quotes },
@@ -102,6 +107,26 @@ export async function listPlatformUsers(): Promise<PlatformUser[]> {
   const { data, error } = await supabase.functions.invoke('platform-directory', { body: {} });
   if (error) throwServiceError(error, 'Não foi possível carregar administradores e convites.');
   return (data?.users ?? []) as PlatformUser[];
+}
+
+export async function listPlatformCompanyChoices(): Promise<PlatformCompanyChoice[]> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const { data, error } = await supabase.from('Company').select('id,name').is('deleted_at', null).order('name');
+  if (error) throwServiceError(error, 'Não foi possível carregar as empresas.');
+  return data ?? [];
+}
+
+export async function updatePlatformUser(input: { id: string; name: string; companyId: string; isActive: boolean }): Promise<void> {
+  const profile = await getCurrentProfile();
+  requireRoles(profile, ['platform_admin'], 'Acesso restrito à administração da plataforma.');
+  const name = input.name.trim();
+  if (!name || name.length > 120) throw new Error('O nome deve ter entre 1 e 120 caracteres.');
+  if (!input.companyId) throw new Error('Selecione a empresa do administrador.');
+  const { error } = await supabase.functions.invoke('platform-directory', {
+    body: { action: 'update', id: input.id, name, companyId: input.companyId, isActive: input.isActive },
+  });
+  if (error) throwServiceError(error, 'Não foi possível atualizar o administrador.');
 }
 
 export async function createAdminCompany(input: AdminCompanyDraft): Promise<CompanyRow> {

@@ -1,6 +1,9 @@
+import { isCanonicalPlatformAdmin, type AuthIdentity } from '../_shared/authorization.ts';
+
 export type UploadProfile = {
   role: string;
   company_id: string | null;
+  is_active: boolean;
 };
 
 export type UploadResource =
@@ -15,7 +18,7 @@ export type StoredFile = {
 };
 
 export type UploadDependencies = {
-  authenticate: (token: string) => Promise<{ id: string } | null>;
+  authenticate: (token: string) => Promise<AuthIdentity | null>;
   getProfile: (userId: string) => Promise<UploadProfile | null>;
   getCompany: (companyId: string, token: string) => Promise<{ id: string } | null>;
   getNote: (noteId: string, token: string) => Promise<{ company_id: string } | null>;
@@ -49,6 +52,7 @@ const EXTENSIONS: Record<string, string[]> = {
   'application/vnd.ms-excel': ['.xls'],
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': ['.xlsx'],
 };
+const COMPANY_LOGO_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 function respond(status: number, body?: Record<string, unknown>) {
   return new Response(body ? JSON.stringify(body) : null, {
@@ -150,6 +154,7 @@ async function resolveCompanyId(
   profile: UploadProfile,
   token: string,
   dependencies: UploadDependencies,
+  identity: AuthIdentity,
 ): Promise<string | null> {
   if (resource.type === 'company_logo') {
     if (profile.role === 'company_admin') {
@@ -161,14 +166,14 @@ async function resolveCompanyId(
       }
       return profile.company_id;
     }
-    if (profile.role !== 'platform_admin' || !resource.companyId) return null;
+    if (!isCanonicalPlatformAdmin(identity, profile) || !resource.companyId) return null;
     const company = await dependencies.getCompany(resource.companyId, token);
     return company?.id ?? null;
   }
 
   if (profile.role === 'company_admin') {
     if (!profile.company_id) return null;
-  } else if (profile.role !== 'platform_admin') {
+  } else if (!isCanonicalPlatformAdmin(identity, profile)) {
     return null;
   }
 
@@ -186,7 +191,7 @@ export function createUploadFileHandler(dependencies: UploadDependencies) {
     const token = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];
     if (!token) return respond(401, { error: 'Autenticação obrigatória.' });
 
-    let user: { id: string } | null;
+    let user: AuthIdentity | null;
     try {
       user = await dependencies.authenticate(token);
     } catch (error) {
@@ -230,6 +235,9 @@ export function createUploadFileHandler(dependencies: UploadDependencies) {
         error: 'O conteúdo do arquivo não corresponde ao tipo ou à extensão informada.',
       });
     }
+    if (resource.type === 'company_logo' && !COMPANY_LOGO_MIMES.has(mime)) {
+      return respond(400, { error: 'A logo deve ser PNG, JPG, JPEG ou WEBP.' });
+    }
 
     let profile: UploadProfile | null;
     try {
@@ -238,11 +246,11 @@ export function createUploadFileHandler(dependencies: UploadDependencies) {
       dependencies.reportError?.('load-profile', error);
       return respond(500, { error: 'Não foi possível validar o perfil.' });
     }
-    if (!profile) return respond(403, { error: 'Perfil sem permissão para enviar arquivos.' });
+    if (!profile || profile.is_active !== true) return respond(403, { error: 'Perfil sem permissão para enviar arquivos.' });
 
     let companyId: string | null;
     try {
-      companyId = await resolveCompanyId(resource, profile, token, dependencies);
+      companyId = await resolveCompanyId(resource, profile, token, dependencies, user);
     } catch (error) {
       dependencies.reportError?.('resolve-resource', error);
       return respond(500, { error: 'Não foi possível validar o registro relacionado.' });

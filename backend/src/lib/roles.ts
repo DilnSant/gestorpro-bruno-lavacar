@@ -15,4 +15,9 @@ export const PAPEL_PADRAO: Papel = 'owner';
 export const ehPapelValido = (valor: unknown): valor is Papel =>
   typeof valor === 'string' && (PAPEIS as readonly string[]).includes(valor);
 
-export const ehAdmin = (papel: string | null | undefined) => papel === 'admin';
+export const EMAIL_ADMIN_CANONICO = 'dilneysantos.developer@gmail.com';
+
+export const ehAdmin = (
+  papel: string | null | undefined,
+  email: string | null | undefined,
+) => papel === 'admin' && email?.trim().toLowerCase() === EMAIL_ADMIN_CANONICO;

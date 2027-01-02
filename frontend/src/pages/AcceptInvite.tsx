@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Eye, EyeOff } from 'lucide-react';
+import { Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 
 type InviteStep = 'ready' | 'password';
@@ -23,6 +23,8 @@ export default function AcceptInvite() {
   const [processing, setProcessing] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
+  const [companyName, setCompanyName] = useState('');
+  const [companyLogoUrl, setCompanyLogoUrl] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmation, setShowConfirmation] = useState(false);
   const [verificationAttempted, setVerificationAttempted] = useState(false);
@@ -52,6 +54,8 @@ export default function AcceptInvite() {
         }
         setInviteEmail(data.session.user.email ?? '');
         setInviteName(typeof data.session.user.user_metadata?.display_name === 'string' ? data.session.user.user_metadata.display_name : '');
+        setCompanyName(typeof data.session.user.user_metadata?.company_name === 'string' ? data.session.user.user_metadata.company_name : '');
+        setCompanyLogoUrl(typeof data.session.user.user_metadata?.company_logo_url === 'string' ? data.session.user.user_metadata.company_logo_url : '');
         setStep('password');
       } catch {
         if (!active) return;
@@ -83,6 +87,8 @@ export default function AcceptInvite() {
       }
       setInviteEmail(data.user?.email ?? '');
       setInviteName(typeof data.user?.user_metadata?.display_name === 'string' ? data.user.user_metadata.display_name : '');
+      setCompanyName(typeof data.user?.user_metadata?.company_name === 'string' ? data.user.user_metadata.company_name : '');
+      setCompanyLogoUrl(typeof data.user?.user_metadata?.company_logo_url === 'string' ? data.user.user_metadata.company_logo_url : '');
       setStep('password');
     } catch {
       clearInviteUrl();
@@ -131,7 +137,7 @@ export default function AcceptInvite() {
   return (
     <main className="min-h-screen bg-neutral-950 flex items-center justify-center p-6">
       <section className="w-full max-w-lg rounded-2xl border border-neutral-800 bg-neutral-900 p-8 shadow-2xl">
-        <img src="/images/logo-menor.png" alt="Bruno Lava Car" className="mx-auto mb-5 h-20 w-20 object-contain" />
+        {companyLogoUrl ? <img src={companyLogoUrl} alt={`Logo de ${companyName || 'empresa convidante'}`} className="mx-auto mb-5 h-20 w-20 object-contain" /> : <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-2xl border border-emerald-700 bg-neutral-950 text-emerald-400" aria-label="Identidade do Gestor Pro"><ShieldCheck size={34} /></div>}
         <h1 className="text-center text-2xl font-bold text-white">Acesso à equipe</h1>
 
         {(error || linkError) && (

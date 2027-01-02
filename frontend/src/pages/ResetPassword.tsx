@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Lock, ShieldCheck } from 'lucide-react';
+import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+
+const INVALID_LINK_MESSAGE = 'Este link é inválido ou expirado. Solicite uma nova recuperação de senha.';
 
 export default function ResetPassword() {
   const navigate = useNavigate();
@@ -17,22 +20,35 @@ export default function ResetPassword() {
 
   useEffect(() => {
     let active = true;
+    let recoveryEventSession: Session | null = null;
     const clearCallbackTokens = () => {
       window.history.replaceState({}, document.title, window.location.pathname);
     };
+    const subscription = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY' && session) {
+        recoveryEventSession = session;
+        if (active) {
+          setRecoveryEmail(session.user.email ?? null);
+          setHasSession(true);
+          setError(null);
+          setCheckingSession(false);
+        }
+      }
+    }).data.subscription;
 
     const checkSession = async () => {
       const query = new URLSearchParams(window.location.search);
       const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-      const callbackError = query.get('error') ?? hash.get('error');
-      const hasRecoveryCallback = Boolean(
-        query.get('code') || query.get('token_hash') || hash.get('access_token') || hash.get('token_hash'),
-      );
+      const callbackError = query.get('error_description') ?? query.get('error')
+        ?? hash.get('error_description') ?? hash.get('error');
+      const code = query.get('code');
+      const tokenHash = query.get('token_hash') ?? hash.get('token_hash');
+      const accessToken = hash.get('access_token');
 
-      if (callbackError || !hasRecoveryCallback) {
+      if (callbackError || (!code && !tokenHash && !accessToken)) {
         if (active) {
           setHasSession(false);
-          setError('Este link é inválido ou expirado. Solicite uma nova recuperação de senha.');
+          setError(INVALID_LINK_MESSAGE);
           setCheckingSession(false);
         }
         clearCallbackTokens();
@@ -40,14 +56,35 @@ export default function ResetPassword() {
       }
 
       try {
-        const { data, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError) throw sessionError;
+        let session: Session | null = null;
+        if (code) {
+          const { data, error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeError) throw exchangeError;
+          session = data.session;
+        } else if (tokenHash) {
+          const { data, error: verifyError } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: 'recovery',
+          });
+          if (verifyError) throw verifyError;
+          session = data.session;
+        } else {
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          session = data.session ?? recoveryEventSession;
+        }
+
+        if (!session) throw new Error('Recovery session was not created.');
         if (active) {
-          setHasSession(Boolean(data.session));
-          setRecoveryEmail(data.session?.user.email ?? null);
+          setHasSession(true);
+          setRecoveryEmail(session.user.email ?? null);
+          setError(null);
         }
       } catch {
-        if (active) setError('Não foi possível validar o link. Solicite uma nova recuperação de senha.');
+        if (active) {
+          setHasSession(false);
+          setError('Não foi possível validar o link. Solicite uma nova recuperação de senha.');
+        }
       } finally {
         clearCallbackTokens();
         if (active) setCheckingSession(false);
@@ -55,7 +92,10 @@ export default function ResetPassword() {
     };
 
     void checkSession();
-    return () => { active = false; };
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const savePassword = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -96,7 +136,7 @@ export default function ResetPassword() {
           <p role="status" className="text-center text-sm text-slate-300">Validando link…</p>
         ) : !hasSession ? (
           <div role="alert" className="rounded-lg border border-red-800 bg-red-950/60 p-4 text-sm text-red-200">
-            {error ?? 'Este link é inválido ou expirado. Solicite uma nova recuperação de senha.'}
+            {error ?? INVALID_LINK_MESSAGE}
           </div>
         ) : (
           <form onSubmit={savePassword} className="space-y-4">

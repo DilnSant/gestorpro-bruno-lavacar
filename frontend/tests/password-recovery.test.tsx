@@ -12,9 +12,12 @@ const mocks = vi.hoisted(() => ({
   login: vi.fn(),
   resetPasswordForEmail: vi.fn(),
   getSession: vi.fn(),
+  exchangeCodeForSession: vi.fn(),
+  verifyOtp: vi.fn(),
   updateUser: vi.fn(),
   signOut: vi.fn(),
   unsubscribe: vi.fn(),
+  authStateCallback: vi.fn(),
 }));
 
 vi.mock('../src/context/CompanyContext', () => ({
@@ -26,9 +29,14 @@ vi.mock('../src/lib/supabase', () => ({
     auth: {
       resetPasswordForEmail: mocks.resetPasswordForEmail,
       getSession: mocks.getSession,
+      exchangeCodeForSession: mocks.exchangeCodeForSession,
+      verifyOtp: mocks.verifyOtp,
       updateUser: mocks.updateUser,
       signOut: mocks.signOut,
-      onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: mocks.unsubscribe } } })),
+      onAuthStateChange: vi.fn((callback) => {
+        mocks.authStateCallback(callback);
+        return { data: { subscription: { unsubscribe: mocks.unsubscribe } } };
+      }),
     },
   },
 }));
@@ -37,6 +45,11 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.resetPasswordForEmail.mockResolvedValue({ error: null });
   mocks.getSession.mockResolvedValue({ data: { session: null }, error: null });
+  mocks.exchangeCodeForSession.mockImplementation(async () => ({
+    data: (await mocks.getSession()).data,
+    error: null,
+  }));
+  mocks.verifyOtp.mockImplementation(async () => ({ data: (await mocks.getSession()).data, error: null }));
   mocks.updateUser.mockResolvedValue({ error: null });
   mocks.signOut.mockResolvedValue({ error: null });
   window.history.replaceState({}, '', '/');
@@ -106,6 +119,35 @@ describe('callback de recuperação de senha', () => {
     expect(screen.getByTestId('login-state')).toHaveTextContent('true');
     expect(screen.getByLabelText('E-mail')).toHaveValue('admin-1@example.com');
     expect(window.location.href).toBe(`${window.location.origin}/redefinir-senha`);
+  });
+
+  it('aceita a sessão emitida pelo evento PASSWORD_RECOVERY', async () => {
+    const session = { user: { id: 'admin-1', email: 'admin@example.com' } };
+    mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    window.history.replaceState({}, '', '/redefinir-senha#access_token=recovery-access-token');
+    renderResetRoute();
+    await waitFor(() => expect(mocks.authStateCallback).toHaveBeenCalled());
+    const callback = mocks.authStateCallback.mock.calls[0]?.[0];
+    callback?.('PASSWORD_RECOVERY', session);
+    expect(await screen.findByLabelText('Nova senha')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('valida token_hash usando o tipo recovery', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session: { user: { id: 'admin-1', email: 'admin-1@example.com' } } }, error: null });
+    window.history.replaceState({}, '', '/redefinir-senha?token_hash=recovery-secret');
+    renderResetRoute();
+    expect(await screen.findByLabelText('Nova senha')).toBeInTheDocument();
+    expect(mocks.verifyOtp).toHaveBeenCalledWith({ token_hash: 'recovery-secret', type: 'recovery' });
+    expect(window.location.href).toBe(`${window.location.origin}/redefinir-senha`);
+  });
+
+  it('rejeita token_hash expirado quando a validação falha', async () => {
+    mocks.verifyOtp.mockResolvedValueOnce({ data: { session: null }, error: new Error('Token expired') });
+    window.history.replaceState({}, '', '/redefinir-senha?token_hash=expired-token');
+    renderResetRoute();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível validar o link/i);
+    expect(screen.queryByLabelText('Nova senha')).not.toBeInTheDocument();
   });
 
   it('não aceita sessão existente sem callback de recuperação', async () => {

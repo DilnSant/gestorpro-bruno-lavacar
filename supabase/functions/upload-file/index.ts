@@ -37,16 +37,16 @@ const handler = createUploadFileHandler({
       if (error.status === 401) return null;
       throw error;
     }
-    return data.user ? { id: data.user.id } : null;
+    return data.user ? { id: data.user.id, email: data.user.email ?? null } : null;
   },
   getProfile: async (userId) => {
     const { data, error } = await adminClient
       .from('profiles')
-      .select('role,company_id')
+      .select('role,company_id,is_active')
       .eq('id', userId)
       .maybeSingle();
     if (error) throw error;
-    return data;
+    return data ?? null;
   },
   getCompany: async (companyId, token) => {
     const { data, error } = await callerClient(token)

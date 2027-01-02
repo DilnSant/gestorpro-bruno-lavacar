@@ -3,7 +3,7 @@
 ## At the start of each task
 
 1. Read `docs/AGENTS.md`, `docs/README.md`, and `docs/PENDENCIAS.md`.
-2. Check `git status`, the current branch, and recent commits before editing.
+2. Before any Git command, run only `git rev-parse --show-toplevel`. If it resolves to `/home/dilneysantos` (or another directory broader than this repository), stop all Git operations and report the unsafe root. Only after confirming the exact project root may you inspect status, branch, or commits. Never use Git to inspect or mutate a broader home directory.
 3. Read the specification, plan, and backlog entries related to the task. Do not assume a checklist item is complete without current test or environment evidence.
 
 ## Architecture and security
@@ -34,6 +34,7 @@
 - Do not run backend tests against a developer or hosted database. Confirm the test database configuration before invoking backend tests.
 - Do not start Docker, apply SQL remotely, deploy, or push unless the user explicitly authorizes that side effect.
 - Stage only files belonging to the current task. Preserve unrelated worktree changes.
+- If Git-root validation fails, do not run `status`, `diff`, branch/log queries, staging, or remote operations; continue only with safe file-level work if it can preserve existing state.
 
 ## Closeout
 

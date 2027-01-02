@@ -85,22 +85,31 @@ export async function saveTeamMember(
 
 export async function deleteTeamMember(id: string, scope?: QueryScope): Promise<void> {
   const { companyId } = await getManageableCompany(scope);
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('TeamMember')
     .delete()
     .eq('id', id)
-    .eq('company_id', companyId);
+    .eq('company_id', companyId)
+    .select('id')
+    .maybeSingle();
   if (error) throwServiceError(error, 'Não foi possível remover o responsável.');
+  if (!data) throw new Error('Responsável não encontrado ou sem permissão para removê-lo.');
 }
 
-export async function inviteStaff(email: string, name: string): Promise<void> {
+export async function inviteStaff(
+  email: string,
+  name: string,
+  teamMemberId: string,
+): Promise<void> {
   const profile = await getCurrentProfile();
   requireRoles(
     profile,
     ['company_admin'],
-    'Somente o administrador da empresa pode convidar acessos.',
+    'Somente administradores da empresa podem convidar acessos de equipe.',
   );
   if (!profile.company_id) throw new Error('O perfil autenticado não possui uma empresa.');
+  const persistedTeamMemberId = teamMemberId.trim();
+  if (!persistedTeamMemberId) throw new Error('Salve o responsável antes de enviar o convite.');
   const normalizedEmail = email.trim().toLowerCase();
   const normalizedName = name.trim();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -109,7 +118,11 @@ export async function inviteStaff(email: string, name: string): Promise<void> {
   if (!normalizedName) throw new Error('Informe o nome da pessoa convidada.');
 
   const { error } = await supabase.functions.invoke('invite-staff', {
-    body: { email: normalizedEmail, name: normalizedName },
+    body: {
+      email: normalizedEmail,
+      name: normalizedName,
+      team_member_id: persistedTeamMemberId,
+    },
   });
   if (error) throwServiceError(error, 'Não foi possível enviar o convite.');
 }

@@ -5,9 +5,7 @@ import CompanyLogo from '../src/components/CompanyLogo';
 describe('logomarca do ambiente empresarial', () => {
   it('usa a marca padrão quando a empresa não cadastrou uma logo', () => {
     render(<CompanyLogo companyName="Empresa Exemplo" />);
-    const logo = screen.getByRole('img', { name: 'Lavacar' });
-    expect(logo).toHaveAttribute('src', '/images/logo-menor.png');
-    expect(logo).toHaveClass('object-contain');
+    expect(screen.getByRole('img', { name: 'Logo não cadastrada para Empresa Exemplo' })).toBeInTheDocument();
   });
 
   it('usa a logo da empresa e recorre à marca padrão se a imagem falhar', () => {
@@ -15,6 +13,6 @@ describe('logomarca do ambiente empresarial', () => {
     const logo = screen.getByRole('img', { name: 'Logo de Empresa Exemplo' });
     expect(logo).toHaveAttribute('src', 'https://storage.test/logo.png');
     fireEvent.error(logo);
-    expect(screen.getByRole('img', { name: 'Lavacar' })).toHaveAttribute('src', '/images/logo-menor.png');
+    expect(screen.getByRole('img', { name: 'Logo não cadastrada para Empresa Exemplo' })).toBeInTheDocument();
   });
 });

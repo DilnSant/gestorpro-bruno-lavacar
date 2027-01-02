@@ -14,7 +14,7 @@ import { ehAdmin, type Papel } from '../lib/roles';
 declare global {
   namespace Express {
     interface Request {
-      usuario?: { id: string; role: Papel; company_id: string | null };
+      usuario?: { id: string; email: string; role: Papel; company_id: string | null };
       /// OPCIONAL de propósito. Só existe depois de `exigirEmpresa`.
       /// Não leia direto: use `empresaDaRequisicao(req)`.
       companyId?: string;
@@ -42,7 +42,7 @@ export function empresaDaRequisicao(req: Request): string {
 }
 
 /** O usuário autenticado, garantido. Só após `exigirAutenticacao`. */
-export function usuarioDaRequisicao(req: Request): { id: string; role: Papel; company_id: string | null } {
+export function usuarioDaRequisicao(req: Request): { id: string; email: string; role: Papel; company_id: string | null } {
   const usuario = req.usuario;
   if (!usuario) {
     throw new Error('Rota sem autenticação: aplique `exigirAutenticacao` antes de ler o usuário.');
@@ -79,7 +79,7 @@ export async function exigirAutenticacao(req: Request, res: Response, next: Next
 
   const usuario = await prisma.user.findUnique({
     where: { id: conteudo.sub },
-    select: { id: true, role: true, company_id: true, password_changed_at: true },
+    select: { id: true, email: true, role: true, company_id: true, password_changed_at: true },
   });
 
   if (!usuario) {
@@ -103,6 +103,7 @@ export async function exigirAutenticacao(req: Request, res: Response, next: Next
 
   req.usuario = {
     id: usuario.id,
+    email: usuario.email,
     role: usuario.role as Papel,
     company_id: usuario.company_id,
   };
@@ -130,7 +131,7 @@ export function exigirEmpresa(req: Request, res: Response, next: NextFunction) {
 
 /** Rotas da plataforma, restritas ao dono dela. */
 export function exigirAdmin(req: Request, res: Response, next: NextFunction) {
-  if (!ehAdmin(req.usuario?.role)) {
+  if (!ehAdmin(req.usuario?.role, req.usuario?.email)) {
     // 404 em vez de 403: não confirma para um usuário comum que a rota existe.
     return res.status(404).json({ error: 'Não encontrado.' });
   }

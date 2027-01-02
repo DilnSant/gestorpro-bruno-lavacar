@@ -50,7 +50,7 @@ describe('aceitação de convite', () => {
   });
 
   it('verifies_on_click_sets_the_initial_password_and_continues', async () => {
-    auth.verifyOtp.mockResolvedValue({ data: { user: { id: 'staff-1', email: 'membro@example.com', user_metadata: { display_name: 'Ana Silva' } } }, error: null });
+    auth.verifyOtp.mockResolvedValue({ data: { user: { id: 'staff-1', email: 'membro@example.com', user_metadata: { display_name: 'Ana Silva', company_name: 'Empresa Um', company_logo_url: 'https://storage.test/company-logo.png' } } }, error: null });
     auth.updateUser.mockResolvedValue({ data: { user: { id: 'staff-1' } }, error: null });
     renderInvite('/aceitar-convite?token_hash=one-time-token&type=invite');
 
@@ -58,6 +58,7 @@ describe('aceitação de convite', () => {
     expect(await screen.findByLabelText('Nova senha')).toBeInTheDocument();
     expect(screen.getByLabelText('Nome do convidado')).toHaveValue('Ana Silva');
     expect(screen.getByLabelText('E-mail do convidado')).toHaveValue('membro@example.com');
+    expect(screen.getByRole('img', { name: 'Logo de Empresa Um' })).toHaveAttribute('src', 'https://storage.test/company-logo.png');
     fireEvent.change(screen.getByLabelText('Nova senha'), { target: { value: 'senha-segura-123' } });
     fireEvent.change(screen.getByLabelText('Confirme a senha'), { target: { value: 'senha-segura-123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Salvar senha e ir para o login' }));

@@ -54,6 +54,7 @@ function ContextProbe() {
     user,
     isLoading,
     authError,
+    recoveryUserId,
     selectedCompanyId,
     selectCompanyForPlatformAdmin,
     login,
@@ -68,6 +69,7 @@ function ContextProbe() {
       </output>
       <output data-testid="selected-company">{selectedCompanyId ?? 'none'}</output>
       <output data-testid="auth-error">{authError ?? ''}</output>
+      <output data-testid="recovery-user">{recoveryUserId ?? 'none'}</output>
       <button onClick={() => void login('admin@brunolavacar.com.br', 'secret')}>Login</button>
       <button onClick={() => selectCompanyForPlatformAdmin('company-2')}>Select company</button>
       <button onClick={() => void logout()}>Logout</button>
@@ -191,5 +193,58 @@ describe('CompanyContext com Supabase Auth', () => {
 
     await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'));
     expect(screen.getByTestId('auth-error')).toHaveTextContent(/empresa está pendente, inativa ou arquivada/i);
+  });
+
+  it('tracks the recovery session identity without loading a tenant profile', async () => {
+    renderContext();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    mocks.from.mockClear();
+
+    act(() => mocks.authCallback?.('PASSWORD_RECOVERY', { user: { id: 'recovery-user-2', email: 'recovery@example.com' } }));
+
+    expect(screen.getByTestId('identity')).toHaveTextContent('signed-out');
+    expect(screen.getByTestId('recovery-user')).toHaveTextContent('recovery-user-2');
+    expect(screen.getByTestId('loading')).toHaveTextContent('false');
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('clears the previous application user when recovery has no session', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    renderContext();
+    await screen.findByText('auth-user-1:platform_admin:none');
+
+    act(() => mocks.authCallback?.('PASSWORD_RECOVERY', null));
+
+    expect(screen.getByTestId('identity')).toHaveTextContent('signed-out');
+    expect(screen.getByTestId('recovery-user')).toHaveTextContent('none');
+  });
+
+  it('replaces the previous context identity during recovery without provisioning the new user', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session }, error: null });
+    renderContext();
+    await screen.findByText('auth-user-1:platform_admin:none');
+    mocks.from.mockClear();
+
+    act(() => mocks.authCallback?.('PASSWORD_RECOVERY', { user: { id: 'different-user', email: 'other@example.com' } }));
+
+    expect(screen.getByTestId('identity')).toHaveTextContent('signed-out');
+    expect(screen.getByTestId('recovery-user')).toHaveTextContent('different-user');
+    expect(mocks.from).not.toHaveBeenCalled();
+  });
+
+  it('clears recovery state on normal SIGNED_IN and SIGNED_OUT events', async () => {
+    renderContext();
+    await waitFor(() => expect(screen.getByTestId('loading')).toHaveTextContent('false'));
+    act(() => mocks.authCallback?.('PASSWORD_RECOVERY', { user: { id: 'recovery-user-2' } }));
+    mocks.from.mockClear();
+    mocks.profile = { ...mocks.profile!, id: authUser.id };
+
+    act(() => mocks.authCallback?.('SIGNED_IN', session));
+    await screen.findByText('auth-user-1:platform_admin:none');
+    expect(screen.getByTestId('recovery-user')).toHaveTextContent('none');
+
+    act(() => mocks.authCallback?.('SIGNED_OUT', null));
+    await waitFor(() => expect(screen.getByTestId('identity')).toHaveTextContent('signed-out'));
+    expect(screen.getByTestId('recovery-user')).toHaveTextContent('none');
   });
 });

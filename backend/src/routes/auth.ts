@@ -9,8 +9,8 @@ import {
   gerarHash,
   validarSenha,
 } from '../lib/auth';
-import { PAPEL_PADRAO, type Papel } from '../lib/roles';
-import { exigirAutenticacao, usuarioDaRequisicao } from '../middleware/authMiddleware';
+import { ehAdmin, PAPEL_PADRAO, type Papel } from '../lib/roles';
+import { exigirAdmin, exigirAutenticacao, usuarioDaRequisicao } from '../middleware/authMiddleware';
 
 const router = Router();
 
@@ -193,7 +193,7 @@ router.get('/me', exigirAutenticacao, async (req, res) => {
 });
 
 /** Cadastro inicial da oficina, logo após o primeiro acesso. */
-router.post('/setup-company', exigirAutenticacao, async (req, res) => {
+router.post('/setup-company', exigirAutenticacao, exigirAdmin, async (req, res) => {
   const { name, phone, email, cnpj, address } = req.body ?? {};
 
   if (typeof name !== 'string' || name.trim() === '') {
@@ -246,7 +246,8 @@ router.post('/setup-company', exigirAutenticacao, async (req, res) => {
  * no banco não teria efeito nenhum sobre as requisições seguintes.
  */
 router.post('/impersonate', exigirAutenticacao, async (req, res) => {
-  if (usuarioDaRequisicao(req).role !== 'admin') {
+  const usuarioAutenticado = usuarioDaRequisicao(req);
+  if (!ehAdmin(usuarioAutenticado.role, usuarioAutenticado.email)) {
     return res.status(404).json({ error: 'Não encontrado.' });
   }
 

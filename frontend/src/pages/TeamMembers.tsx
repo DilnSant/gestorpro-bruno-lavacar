@@ -1,14 +1,12 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Edit, MailPlus, Plus, Trash2, UserCheck, X } from 'lucide-react';
+import { Edit, Plus, Trash2, UserCheck, X } from 'lucide-react';
 import { deleteTeamMember, inviteStaff, listTeamMembers, saveTeamMember, type TeamMemberDraft, type TeamMemberRow } from '../lib/services/team';
 import { getCompany } from '../lib/services/company';
 import { useCompany } from '../context/CompanyContext';
 import { companyIdentityName } from '../lib/companyIdentity';
 import EmptyState from '../components/EmptyState';
 import { SkeletonRows } from '../components/Skeleton';
-
-const FUNCOES = ['Lavador', 'Polidor', 'Detalhador', 'Higienizador', 'Gerente'];
 
 const TeamMembers = () => {
   const queryClient = useQueryClient();
@@ -22,18 +20,16 @@ const TeamMembers = () => {
   const identityName = companyIdentityName(user, selectedCompany?.name);
   const scope = selectedCompanyId ? { targetCompanyId: selectedCompanyId } : undefined;
   const [modalAberto, setModalAberto] = useState(false);
-  const [conviteAberto, setConviteAberto] = useState(false);
-  const [inviteName, setInviteName] = useState('');
-  const [inviteEmail, setInviteEmail] = useState('');
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [role, setRole] = useState('Lavador');
   const [phone, setPhone] = useState('');
+  const [memberEmail, setMemberEmail] = useState('');
+  const [sendAccessInvite, setSendAccessInvite] = useState(false);
   const [commission, setCommission] = useState('0');
   const [active, setActive] = useState(true);
   const [erro, setErro] = useState('');
   const [erroConvite, setErroConvite] = useState('');
-  const [sucessoConvite, setSucessoConvite] = useState('');
 
   const { data: membros = [], isLoading } = useQuery({
     queryKey: ['team', selectedCompanyId],
@@ -41,9 +37,20 @@ const TeamMembers = () => {
   });
 
   const salvar = useMutation({
-    mutationFn: (payload: TeamMemberDraft) => saveTeamMember(editandoId, payload, scope),
-    onSuccess: () => {
+    mutationFn: async (payload: TeamMemberDraft) => {
+      const savedMember = await saveTeamMember(editandoId, payload, scope);
+      if (!sendAccessInvite) return '';
+      if (!savedMember.email) return 'Responsável salvo, mas o convite não foi enviado porque falta um e-mail válido.';
+      try {
+        await inviteStaff(savedMember.email, savedMember.name, savedMember.id);
+        return '';
+      } catch (error) {
+        return `Responsável cadastrado, mas o convite não foi enviado: ${error instanceof Error ? error.message : 'erro inesperado.'}`;
+      }
+    },
+    onSuccess: (inviteError) => {
       setErro('');
+      setErroConvite(inviteError);
       setModalAberto(false);
       queryClient.invalidateQueries({ queryKey: ['team', selectedCompanyId] });
     },
@@ -54,6 +61,7 @@ const TeamMembers = () => {
     mutationFn: (m: TeamMemberRow) => saveTeamMember(m.id, {
       name: m.name,
       role: m.role,
+      email: m.email,
       phone: m.phone,
       commission_percent: m.commission_percent,
       active: !m.active,
@@ -66,25 +74,13 @@ const TeamMembers = () => {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['team', selectedCompanyId] }),
   });
 
-  const convidar = useMutation({
-    mutationFn: () => inviteStaff(inviteEmail, inviteName),
-    onSuccess: () => {
-      setInviteName('');
-      setInviteEmail('');
-      setErroConvite('');
-      setSucessoConvite('Convite enviado por e-mail. O acesso é separado do cadastro de responsável.');
-    },
-    onError: (e) => {
-      setErroConvite(e instanceof Error ? e.message : 'Não foi possível enviar o convite.');
-      setSucessoConvite('');
-    },
-  });
-
   const abrirNovo = () => {
     setEditandoId(null);
     setName('');
     setRole('Lavador');
     setPhone('');
+    setMemberEmail('');
+    setSendAccessInvite(false);
     setCommission('0');
     setActive(true);
     setErro('');
@@ -96,6 +92,8 @@ const TeamMembers = () => {
     setName(m.name);
     setRole(m.role);
     setPhone(m.phone ?? '');
+    setMemberEmail(m.email ?? '');
+    setSendAccessInvite(false);
     setCommission(String(m.commission_percent));
     setActive(m.active);
     setErro('');
@@ -108,16 +106,10 @@ const TeamMembers = () => {
       name,
       role,
       phone: phone || null,
+      email: memberEmail || null,
       commission_percent: Number(commission) || 0,
       active,
     });
-  };
-
-  const enviarConvite = (e: React.FormEvent) => {
-    e.preventDefault();
-    setErroConvite('');
-    setSucessoConvite('');
-    convidar.mutate();
   };
 
   return (
@@ -138,60 +130,10 @@ const TeamMembers = () => {
         >
           <Plus size={18} /> Novo Responsável
         </button>
-        {user?.role === 'company_admin' && (
-          <button
-            type="button"
-            onClick={() => setConviteAberto((open) => !open)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-emerald-500 text-emerald-800 font-bold text-sm"
-          >
-            <MailPlus size={18} /> Convidar acesso
-          </button>
-        )}
       </div>
 
       {erro && <div className="alert-error">{erro}</div>}
-      {sucessoConvite && <div className="alert-success">{sucessoConvite}</div>}
-      {conviteAberto && user?.role === 'company_admin' && (
-        <form onSubmit={enviarConvite} className="bg-white shadow-lg rounded-lg p-5 space-y-4">
-          <div>
-            <h2 className="text-base font-bold text-slate-900 m-0">Convidar para acessar o sistema</h2>
-            <p className="text-sm text-slate-500 mt-1 mb-0">
-              O convite cria um acesso de equipe; o cadastro como responsável por OS continua separado.
-            </p>
-          </div>
-          {erroConvite && <div className="alert-error">{erroConvite}</div>}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label className="text-xs font-semibold text-slate-600">
-              Nome
-              <input
-                value={inviteName}
-                onChange={(event) => setInviteName(event.target.value)}
-                required
-                maxLength={120}
-                className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-              />
-            </label>
-            <label className="text-xs font-semibold text-slate-600">
-              E-mail
-              <input
-                type="email"
-                value={inviteEmail}
-                onChange={(event) => setInviteEmail(event.target.value)}
-                required
-                className="mt-1 w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-              />
-            </label>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button type="button" className="btn-secondary" onClick={() => setConviteAberto(false)}>
-              Cancelar
-            </button>
-            <button type="submit" className="btn-primary" disabled={convidar.isPending}>
-              {convidar.isPending ? 'Enviando…' : 'Enviar convite'}
-            </button>
-          </div>
-        </form>
-      )}
+      {erroConvite && <div className="alert-error" role="status">{erroConvite}</div>}
 
       <div className="bg-white border-0 shadow-lg rounded-lg p-5">
         {isLoading ? (
@@ -210,6 +152,7 @@ const TeamMembers = () => {
                   <th className="py-2.5 px-3">Nome</th>
                   <th className="py-2.5 px-3">Função</th>
                   <th className="py-2.5 px-3">Telefone</th>
+                  <th className="py-2.5 px-3">E-mail / acesso</th>
                   <th className="py-2.5 px-3">Comissão (%)</th>
                   <th className="py-2.5 px-3">Ativo</th>
                   <th className="py-2.5 px-3 text-right">Ações</th>
@@ -221,6 +164,7 @@ const TeamMembers = () => {
                     <td className="py-3 px-3 font-semibold text-slate-900">{m.name}</td>
                     <td className="py-3 px-3 text-slate-600">{m.role}</td>
                     <td className="py-3 px-3 text-slate-600">{m.phone || '—'}</td>
+                    <td className="py-3 px-3 text-slate-600">{m.email || '—'}{m.profile_id && <span className="block text-xs text-emerald-700">Acesso ativo</span>}</td>
                     <td className="py-3 px-3 font-bold text-amber-600">{m.commission_percent}%</td>
                     <td className="py-3 px-3">
                       <button
@@ -291,18 +235,15 @@ const TeamMembers = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Função *</label>
-                <select
+                <label htmlFor="team-member-role" className="block text-xs font-semibold text-slate-600 mb-1">Função *</label>
+                <input
+                  id="team-member-role"
                   value={role}
                   onChange={(e) => setRole(e.target.value)}
+                  maxLength={80}
+                  required
                   className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm"
-                >
-                  {FUNCOES.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -332,6 +273,29 @@ const TeamMembers = () => {
                   />
                 </div>
               </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">E-mail (opcional)</label>
+                <input
+                  type="email"
+                  value={memberEmail}
+                  onChange={(e) => setMemberEmail(e.target.value)}
+                  disabled={Boolean(membros.find((member) => member.id === editandoId)?.profile_id)}
+                  placeholder="responsavel@empresa.com.br"
+                  className="w-full px-3 py-2 rounded-lg border border-slate-200 text-sm disabled:bg-slate-100"
+                />
+              </div>
+
+              {user?.role === 'company_admin' && <label className="flex items-start gap-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={sendAccessInvite}
+                  onChange={(e) => setSendAccessInvite(e.target.checked)}
+                  disabled={!memberEmail.trim() || Boolean(membros.find((member) => member.id === editandoId)?.profile_id)}
+                  className="mt-0.5"
+                />
+                <span>Enviar convite para acessar o sistema com o perfil de equipe</span>
+              </label>}
 
               <label className="flex items-center gap-2 text-sm text-slate-700">
                 <input

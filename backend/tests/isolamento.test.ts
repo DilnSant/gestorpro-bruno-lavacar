@@ -154,12 +154,20 @@ describe('painel administrativo', () => {
 
   it('deixa o admin listar as oficinas e entrar em uma delas', async () => {
     const { prisma } = await import('../src/prisma');
-    await prisma.user.update({ where: { id: alfa.userId }, data: { role: 'admin' } });
+    await prisma.user.update({
+  where: { id: alfa.userId },
+  data: {
+    role: 'admin',
+    email: 'dilneysantos.developer@gmail.com',
+  },
+});
 
-    const login = await req('POST', '/api/auth/login', {
-      email: 'alfa@teste.com',
-      password: 'senhaforte123',
-    });
+const login = await req('POST', '/api/auth/login', {
+  email: 'dilneysantos.developer@gmail.com',
+  password: 'senhaforte123',
+});
+
+expect(login.status).toBe(200);
     const tokenAdmin = login.body.token;
 
     const painel = await req('GET', '/api/company/admin/all', undefined, tokenAdmin);

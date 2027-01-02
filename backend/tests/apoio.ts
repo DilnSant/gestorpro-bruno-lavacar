@@ -2,17 +2,52 @@ import { execSync } from 'node:child_process';
 import path from 'node:path';
 import 'dotenv/config';
 
-// Schema próprio dos testes, dentro do mesmo Postgres.
-//
-// Rodar contra o schema de trabalho apagaria dados reais e faria cada execução
-// depender do que sobrou da anterior. O `?schema=` do Prisma isola de verdade:
-// as tabelas são criadas e destruídas dentro de `teste`, sem tocar em `public`.
-const URL_BANCO = process.env.TEST_DATABASE_URL ?? process.env.DATABASE_URL;
-if (!URL_BANCO) {
+// Os testes exigem um PostgreSQL local exclusivo.
+// Nunca utilizar DATABASE_URL ou DIRECT_URL como fallback.
+const URL_BANCO = process.env.TEST_DATABASE_URL;
+const URL_DIRETA = process.env.TEST_DIRECT_URL;
+const PORTA_BANCO_TESTE = process.env.TEST_DATABASE_PORT ?? '55432';
+
+if (!URL_BANCO || !URL_DIRETA) {
   throw new Error(
-    'Defina DATABASE_URL (ou TEST_DATABASE_URL) no backend/.env para rodar os testes.',
+    'Testes bloqueados: TEST_DATABASE_URL e TEST_DIRECT_URL são obrigatórias.',
   );
 }
+
+function validarBancoDeTeste(valor: string, variavel: string): URL {
+  let url: URL;
+
+  try {
+    url = new URL(valor);
+  } catch {
+    throw new Error(`${variavel} não contém uma URL válida.`);
+  }
+
+  if (
+    url.protocol !== 'postgresql:' ||
+    url.hostname !== '127.0.0.1' ||
+    url.port !== PORTA_BANCO_TESTE ||
+    url.username !== 'gestorpro_test' ||
+    url.pathname !== '/gestorpro_test'
+  ) {
+    throw new Error(
+      `${variavel} bloqueada: use exclusivamente o PostgreSQL local gestorpro_test em 127.0.0.1:${PORTA_BANCO_TESTE}.`,
+    );
+  }
+
+  return url;
+}
+
+const urlTeste = validarBancoDeTeste(URL_BANCO, 'TEST_DATABASE_URL');
+const urlDireta = validarBancoDeTeste(URL_DIRETA, 'TEST_DIRECT_URL');
+
+if (urlTeste.href !== urlDireta.href) {
+  throw new Error(
+    'Testes bloqueados: TEST_DATABASE_URL e TEST_DIRECT_URL devem apontar para a mesma conexão.',
+  );
+}
+
+const SCHEMA_TESTE = 'teste';
 
 const comSchema = (url: string, schema: string) => {
   const u = new URL(url);
@@ -20,13 +55,10 @@ const comSchema = (url: string, schema: string) => {
   return u.toString();
 };
 
-const SCHEMA_TESTE = 'teste';
 process.env.DATABASE_URL = comSchema(URL_BANCO, SCHEMA_TESTE);
-process.env.DIRECT_URL = comSchema(process.env.TEST_DIRECT_URL ?? URL_BANCO, SCHEMA_TESTE);
+process.env.DIRECT_URL = comSchema(URL_DIRETA, SCHEMA_TESTE);
 process.env.JWT_SECRET = 'segredo-de-teste-suficientemente-longo';
 process.env.NODE_ENV = 'test';
-// Limite por IP desligado: a suíte cria dezenas de contas do mesmo endereço. O
-// bloqueio por tentativas erradas é por conta, continua ativo e continua testado.
 process.env.RATE_LIMIT_DISABLED = '1';
 
 export const BASE = 'http://127.0.0.1:3998';
@@ -130,7 +162,7 @@ export const PNG_VALIDO = Buffer.from(
   'hex',
 );
 
-/** Conta nova já com oficina criada. Devolve o token e os ids úteis. */
+/** Conta de tenant semeada diretamente no banco de teste. Devolve token e ids úteis. */
 export async function criarOficina(nome: string, email: string) {
   const cadastro = await req('POST', '/api/auth/register', {
     name: `Dono ${nome}`,
@@ -146,18 +178,21 @@ export async function criarOficina(nome: string, email: string) {
     );
   }
 
-  const setup = await req('POST', '/api/auth/setup-company', { name: nome }, cadastro.body.token);
-
-  if (!setup.body?.token) {
-    throw new Error(
-      `Não foi possível criar a oficina "${nome}" (HTTP ${setup.status}): ${JSON.stringify(setup.body)}`,
-    );
+  // Este helper prepara fixtures de tenant; criação pela API é coberta
+  // separadamente e exige a identidade institucional canônica.
+  const { prisma } = await import('../src/prisma');
+  const usuario = await prisma.user.findUniqueOrThrow({ where: { email } });
+  const empresa = await prisma.company.create({ data: { name: nome } });
+  await prisma.user.update({ where: { id: usuario.id }, data: { company_id: empresa.id } });
+  const login = await req('POST', '/api/auth/login', { email, password: 'senhaforte123' });
+  if (!login.body?.token) {
+    throw new Error(`Não foi possível autenticar a fixture "${email}" (HTTP ${login.status}).`);
   }
 
   return {
-    token: setup.body.token as string,
-    userId: setup.body.user.id as string,
-    companyId: setup.body.user.company_id as string,
+    token: login.body.token as string,
+    userId: usuario.id,
+    companyId: empresa.id,
   };
 }
 

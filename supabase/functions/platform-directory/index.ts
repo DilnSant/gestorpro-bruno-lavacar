@@ -24,15 +24,15 @@ const handler = createPlatformDirectoryHandler({
       if (error.status === 401) return null;
       throw error;
     }
-    return data.user ? { id: data.user.id } : null;
+    return data.user ? { id: data.user.id, email: data.user.email ?? null } : null;
   },
-  getRole: async (userId) => {
-    const { data, error } = await adminClient.from('profiles').select('role').eq('id', userId).maybeSingle();
+  getProfile: async (userId) => {
+    const { data, error } = await adminClient.from('profiles').select('id,display_name,role,company_id,is_active').eq('id', userId).maybeSingle();
     if (error) throw error;
-    return data?.role ?? null;
+    return data ?? null;
   },
   listProfiles: async () => {
-    const { data, error } = await adminClient.from('profiles').select('id,display_name,role,company_id').eq('role', 'company_admin');
+    const { data, error } = await adminClient.from('profiles').select('id,display_name,role,company_id,is_active').eq('role', 'company_admin');
     if (error) throw error;
     return data ?? [];
   },
@@ -49,6 +49,16 @@ const handler = createPlatformDirectoryHandler({
       users.push(...data.users);
       if (data.users.length < 1000) return users;
     }
+  },
+  getTargetProfile: async (userId) => {
+    const { data, error } = await adminClient.from('profiles').select('id,display_name,role,company_id,is_active').eq('id', userId).maybeSingle();
+    if (error) throw error;
+    return data ?? null;
+  },
+  updateProfile: async (userId, changes) => {
+    const { data, error } = await adminClient.from('profiles').update(changes).eq('id', userId).eq('role', 'company_admin').select('id').maybeSingle();
+    if (error) throw error;
+    return Boolean(data);
   },
 });
 

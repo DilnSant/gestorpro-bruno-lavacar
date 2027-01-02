@@ -1,27 +1,451 @@
 # Checklist de migração e deploy
 
-Atualizado em: 2026-12-29
+Atualizado em: 2027-01-01
 
-### Isolamento do staging de identidade dinâmica
+## Correção de concorrência e atomicidade de convites — 2027-01-01
 
-- `TeamMembers.tsx` contém no índice somente a consulta/identidade da empresa;
-  alterações de convite, e-mail, vínculo e edição de função continuam no
-  worktree, fora do staging.
-- `team-member-access.test.tsx` staged contém somente os casos do nome da
-  empresa autenticada, GestorPro sem tenant e tenant supervisionado. Os testes
-  de salvar membro e enviar convite permanecem preservados fora do índice.
-- `TeamMembers.tsx` staged não chama `inviteStaff` com três argumentos; a
-  assinatura de dois argumentos em `team.ts` não foi alterada nem staged.
-- TypeScript (`npx tsc -b --pretty false`) passou numa cópia temporária
-  materializada de HEAD mais o diff staged. Quatro arquivos de teste de
-  identidade passaram nessa cópia: 4 arquivos, 24/24 testes. Valores públicos
-  fictícios foram usados só no processo. A suíte completa, lint e build não
-  foram repetidos para o snapshot isolado; os resultados anteriores de 26/26 e
-  172/172 correspondem ao worktree completo.
-- Há 13 caminhos staged para esta entrega; as demais alterações staged,
-  unstaged e untracked foram preservadas fora do escopo. `git diff --check` e
-  `git diff --cached --check` passaram. Não houve commit, push, migration, SQL
-  remoto, publicação de função ou deploy.
+- [x] A versão local reserva cada responsável numa linha privada identificada
+  por token de operação, empresa, e-mail normalizado, estado e expiração. Índices
+  únicos parciais protegem responsavel e e-mail enquanto a operação está
+  reservada ou em reconciliação; a reserva é protegida por locks transacionais
+  ordenados e por FK composta membro/empresa. Um token só altera ou libera sua
+  própria reserva. Expiração antes de iniciar Auth pode ser recuperada; depois
+  de marcar intenção de Auth, a reserva vencida permanece bloqueada para
+  reconciliação até que o resultado externo seja esclarecido.
+- [x] A Edge Function autentica o chamador e a RPC revalida o perfil e o
+  `company_id` derivado dele. Para staff, somente `company_admin` pode reservar;
+  `platform_admin` é rejeitado. A transação final bloqueia e revalida responsável,
+  empresa, atividade, e-mail e token; cria ou atualiza somente um perfil staff
+  ativo da mesma empresa, grava o vínculo e consome a reserva na mesma transação
+  PostgreSQL.
+- [x] `PASSWORD_RECOVERY` restaura a identidade da sessão recebida, limpa o
+  contexto anterior quando a sessão está ausente ou pertence a outra identidade,
+  não dispara provisionamento normal de empresa e mantém o usuário no fluxo
+  público de `ResetPassword`. Os outros eventos Auth seguem o tratamento normal.
+- [x] `private.current_app_role`, `private.current_company_id` e
+  `private.has_active_staff_link` falham fechados para staff sem responsável
+  ativo vinculado à mesma empresa. A política de leitura do perfil e as políticas
+  de tenant usam esses helpers; grants não permitem ao cliente ou `service_role`
+  gravar diretamente `TeamMember.profile_id`. A FK composta e o índice único
+  parcial também protegem empresa e exclusividade do vínculo.
+- [x] Auth permanece uma operação externa, separada da transação PostgreSQL.
+  O fluxo cria primeiro uma identidade Auth não confirmada com um marcador de
+  operação em `app_metadata` e só então pede o envio do convite ao ID retornado.
+  Não existe exclusão automática da identidade: uma consulta de estado seguida
+  de `deleteUser` teria uma janela TOCTOU na qual o destinatário poderia
+  confirmar ou usar a conta. Se a finalização não for confirmada, o fluxo
+  registra a identidade para reconciliação, mantém a reserva protegida e deixa
+  o Auth ID sem perfil/vínculo e sem acesso ao tenant. Uma identidade
+  preexistente não é adotada; resultados Auth ambíguos também exigem
+  reconciliação. A recuperação administrativa precisa verificar Auth, perfil,
+  reserva e vínculo antes de decidir qualquer ação manual. Logs e respostas não
+  incluem token, e-mail ou detalhes internos.
+- [x] Guards locais rejeitam definições homônimas incompatíveis de índices,
+  constraints, tabela de reserva e sobrecargas de RPC. A migration preserva o
+  gate fail-closed de `profiles.is_active`: aborta se houver `NULL`, preserva
+  estados não nulos e só define `DEFAULT true` para inserts futuros depois do
+  gate. Nenhum estado remoto ou dado existente foi inventariado nesta etapa.
+- [x] Revalidação local dos testes versionados (2027-01-01):
+  `invitation_security.test.sql` passou 33/33 e
+  `team_member_access.test.sql` passou 18/18 em PostgreSQL 17 descartável.
+  `invitation-concurrency.test.mjs` passou 2/2 com conexões PostgreSQL
+  independentes simultâneas. O Vitest completo passou 39 arquivos/180 testes;
+  TypeScript e build de produção do frontend passaram; testes Node de Auth/Edge
+  passaram 51/51; contratos estáticos do schema passaram 15/15; e a suíte
+  backend passou 95/95 em PostgreSQL 16 descartável; esse harness aplicou
+  migrations Prisma somente ao schema `teste` desse banco descartável. `npm ci` do monorepo,
+  `npm install --workspaces=false`, `npm ci --workspaces=false` e o build Vite
+  a partir de instalação limpa em `frontend/` passaram após atualizar o lock
+  frontend que estava divergente do manifesto. As fixtures foram carregadas em
+  banco PG17 local temporário a partir das definições relevantes do schema bootstrap,
+  com shim local apenas para objetos de Supabase Storage ausentes da imagem
+  PostgreSQL vanilla, sem aplicar migrations Supabase. A instância PG17 usou
+  rede Docker `none`, sem portas ou volume persistente; o PG16 do backend foi
+  publicado somente em `127.0.0.1` e não usou volume. Nenhum container
+  preexistente foi usado. `git diff --check` e
+  `git diff --cached --check` passaram.
+- [x] As correções dos testes preservam os cenários existentes: IDs e vínculos
+  de fixture únicos, e-mail da identidade Auth compatível com a reserva,
+  conflito controlado da RPC validado por ausência de linha, estado de perfil
+  após exclusão conferido por owner enquanto authenticated ainda verifica o
+  ocultamento por RLS, e expiração com `created_at < expires_at`. As conexões
+  independentes e a corrida concorrente real foram mantidas.
+- [ ] A migration `../supabase/migrations/20261224015448_admin_lifecycle_and_team_access.sql`
+  e o schema remoto continuam bloqueados/não validados. Antes de qualquer futura
+  aplicação, é necessário inventariar colunas, defaults, índices, constraints,
+  policies e perfis; reconciliar `profiles.is_active` e vínculos Auth/
+  `TeamMember` com uma fonte aprovada; revisar os guards de bootstrap; e obter
+  validação independente do schema remoto somente após autorização própria.
+  Os testes locais com fixtures derivadas do bootstrap não comprovam que o
+  schema remoto corresponde a essas definições. Nenhuma migration Supabase,
+  consulta SQL remota, publicação, deploy, commit ou push foi executado nesta
+  validação; migrations Prisma foram aplicadas apenas pelo harness backend no
+  schema `teste` do PostgreSQL descartável.
+- [x] A auditoria limpa local encontrou `frontend/package-lock.json` sem as
+  dependências atuais `@supabase/supabase-js` e `xlsx`, e com Vitest/coverage
+  4.1.11 apesar do manifesto exigir `^4.1.12`; o install Vercel limpo falhou com
+  erro do Arborist durante a resolução desse lock desatualizado. O lock foi
+  atualizado em uma cópia isolada e copiado ao worktree; install normal, `npm
+  ci` e build frontend limpo passaram. O `package-lock.json` raiz também teve
+  reflattening do grafo dos workspaces: 427 para 387 entradas, 161 adicionadas,
+  201 removidas, 6 metadados alterados e só duas versões de pacote alteradas
+  (`@vitest/coverage-v8` 4.1.11→4.1.12 e `xlsx` 0.18.5→0.20.3). O `npm ci` raiz
+  limpo passou. A mudança do lock raiz não deve ser interpretada como atualização
+  ampla de versões.
+- [ ] A recomendação de deploy frontend-only é Root Directory `frontend/`,
+  preset Vite, `npm run vercel-install`, `npm run vercel-build`, saída `dist`,
+  variáveis `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`, e acesso do build a
+  arquivos fora do root habilitado por causa de `../vendor/xlsx-0.20.3.tgz`.
+  Essa decisão corresponde à ausência de chamadas `/api` no frontend e ao
+  backend Express legado; o `vercel.json` da raiz ainda habilita a API. Confirmar
+  Root Directory, install/build/output, Node e branch de produção no painel
+  Vercel antes de push/deploy. Nenhuma configuração remota foi consultada ou
+  alterada.
+- [x] Veredito local dos testes corrigidos: **APROVADO** para os casos executados
+  no PostgreSQL descartável e nas suítes locais; esta aprovação não libera a
+  migration nem valida o schema remoto.
+
+## Correções pós-auditoria de convites e exclusão de equipe — 2026-12-31
+
+- [x] Removido da tela Equipe o formulário independente “Convidar acesso”. O
+  único fluxo de interface salva/cria o responsável primeiro, usa o nome, e-mail
+  e ID devolvidos pela persistência e só então solicita o convite.
+- [x] `inviteStaff` requer `teamMemberId`; a Edge Function rejeita requisições
+  sem `team_member_id`, deriva a empresa do perfil `company_admin` autenticado e
+  não aceita `company_id` do cliente. Antes de convidar, confirma responsável
+  existente, ID/empresa correspondentes, ativo e ainda sem perfil associado.
+  `platform_admin` continua sem autorização para este fluxo.
+- [x] E-mail salvo é comparado após trim/lowercase. Responsável sem e-mail pode
+  receber convite para um endereço válido informado pelo administrador, sempre
+  vinculado ao ID persistido; nenhum e-mail de responsável/perfil é alterado
+  automaticamente.
+- [x] Erros de busca, validação, convite, criação do perfil e associação têm
+  etapas distintas. A estratégia antiga de exclusão compensatória Auth foi
+  substituída em 2027-01-01 porque não há exclusão condicional que elimine a
+  corrida com confirmação/uso da conta. Agora identidades sem vínculo ficam sem
+  perfil e acesso ao tenant, com reserva para reconciliação; não são apagadas
+  automaticamente. Sucesso só é retornado depois da confirmação do vínculo.
+- [x] Exclusão de responsável preserva os filtros por `id` e `company_id`, pede
+  a linha retornada pelo Supabase e rejeita ausência de linha; erros do Supabase
+  continuam tratados pelo mapeamento explícito do serviço.
+- [x] Validações de 2026-12-31 (históricas, antes da substituição da
+  compensação Auth): Vitest direcionado de serviço/tela: 2 arquivos, 14/14
+  testes; testes
+  locais da Edge Function: 23/23; contrato estático do schema: 9/9; `frontend`
+  TypeScript (`tsc -b --pretty false`) e checagem TypeScript estrita do handler
+  e dos testes Edge passaram; `git diff --check` passou. O Node emitiu somente
+  aviso de módulo tipado ao executar os testes da Edge Function; Deno não está
+  instalado, então `deno test` não foi executado.
+  Nenhuma migration, banco, Edge Function remota ou configuração hospedada foi
+  acessada ou alterada.
+- [ ] A compatibilidade remota do schema continua não comprovada. `CompanyContext`
+  consulta `profiles.is_active`; `invite-staff`, `invite-admin`,
+  `platform-directory` e `upload-file` também leem esse estado, e
+  `platform-directory` o altera. O serviço de equipe consulta/grava
+  `TeamMember.email` e consulta `profile_id`; a tela lê ambos e só permite
+  convite quando o responsável não tem vínculo. `invite-staff` lê
+  `TeamMember.email/profile_id/active` e grava `profile_id` com condição
+  `IS NULL`; a migration ainda define índice único parcial, trigger de
+  desativação e FK composta. Os tipos em `frontend/src/lib/database.types.ts`
+  refletem esse contrato. Tudo isso depende de
+  `20261224015448_admin_lifecycle_and_team_access.sql` ou de schema equivalente.
+- [ ] A migration permanece bloqueada e não foi aplicada. A versão local agora
+  adiciona `profiles.is_active` sem default e aborta se qualquer perfil ficar
+  com `NULL`; somente depois do gate define `DEFAULT true` para inserts futuros
+  e `NOT NULL`. Valores existentes não são reescritos. Se a coluna estiver
+  ausente em tabela populada, o gate abortará até existir backfill reconciliado;
+  se já existir com NULL, também abortará. O estado remoto não foi consultado e
+  não há fonte aprovada para decidir a ativação de cada perfil.
+- [ ] Para liberar revisão/aplicação futura: (1) inventariar por consulta
+  autorizada e somente leitura existência, tipo, default, nulabilidade e
+  constraints; (2) reconciliar cada estado de perfil com uma fonte histórica
+  aprovada, sem assumir ativo por default; (3) cruzar Auth, `profiles` e
+  `TeamMember` por e-mail normalizado e `company_id`, resolver órfãos, colisões
+  e correspondências ambíguas e aprovar cada vínculo 1:1; (4) usar
+  `TeamMember.active` somente para staff mapeado univocamente e obter decisão
+  individual para perfis administrativos; (5) verificar que os dados passam o
+  índice único e a FK composta e confirmar que o gate fail-closed da migration
+  aceita somente estados reconciliados. Qualquer execução futura exige
+  autorização própria.
+
+## Identidade operacional por empresa e revisão de `profiles.is_active` — 2026-12-29
+
+Nota de atualização em 2026-12-31: a migration foi revisada localmente para
+usar o gate fail-closed descrito acima. Os riscos registrados a seguir sobre o
+`DEFAULT true` direto descrevem a versão anterior da migration; nenhum dos
+estados remotos foi consultado e a migration continua bloqueada.
+
+- No início da revisão havia 73 caminhos pendentes, com cinco arquivos de
+  dependências/artefato excluídos da proposta inicial. A separação seletiva
+  descrita abaixo resultou em exatamente 13 arquivos, commitados em
+  `1f2dc1a8df4ca7881dbb6bf0dd9c600349a815db`
+  (`fix: implement dynamic company identity`), na branch `main`, com 654
+  inserções e 30 remoções. O índice ficou
+  sem arquivos staged após o commit; alterações unstaged e untracked foram
+  preservadas, e `frontend/src/lib/services/team.ts` ficou fora do commit. Não
+  houve push, deploy ou alteração remota.
+- [x] As páginas Equipe, Ordens de Serviço, Orçamentos e Financeiro agora
+  identificam a empresa pelo perfil/contexto autenticado. Mensagens de WhatsApp
+  de OS e orçamentos usam o mesmo nome; `platform_admin` sem tenant conserva a
+  identidade institucional GestorPro. Nenhuma consulta, autorização ou seleção
+  de `company_id` foi alterada.
+- [x] Testes de tela cobrem dois nomes de empresas em Equipe, Financeiro,
+  Ordens de Serviço e Orçamentos, além do contexto institucional global em
+  Equipe e Financeiro.
+- [x] Mensagens de WhatsApp nas telas de OS e Orçamentos usam a identidade
+  empresarial dinâmica; as consultas, permissões e seleção de `company_id` não
+  foram alteradas.
+- [x] Revisão estática da migration de ciclo de vida: `is_active` aparece pela
+  primeira vez no histórico de migrations versionado em
+  `20261224015448_admin_lifecycle_and_team_access.sql`. O schema bootstrap
+  atual já declara a coluna, mas isso não prova o estado histórico do banco
+  remoto. `TeamMember.active` é estado do vínculo operacional e não substitui
+  uma ativação geral de perfil; `Company.status` também é distinto.
+- [ ] Migration bloqueada para aplicação até inventário read-only do schema e
+  dos estados existentes em ambiente autorizado. Se a coluna não existir, o
+  `ADD COLUMN ... NOT NULL DEFAULT true` atribuirá `true` a todos os perfis
+  preexistentes; isso pode reativar contas cujo estado anterior esteja em outra
+  fonte. Se já existir com valores, `IF NOT EXISTS` preserva os valores atuais.
+  Se a coluna existir com nulabilidade/default diferentes, `IF NOT EXISTS`
+  também não corrige essas propriedades. Não foi possível provar qual cenário
+  corresponde ao banco remoto.
+- [ ] A migration também adiciona `TeamMember.profile_id` sem backfill. O
+  helper de papel só consulta `TeamMember.active` quando encontra um vínculo
+  por `profile_id`; portanto, responsáveis anteriormente inativos sem esse
+  vínculo podem não transferir seu estado para `profiles.is_active`. Antes de
+  aplicar, auditar correspondências Auth/profile/e-mail por empresa, colisões e
+  órfãos; só vincular pares unívocos aprovados e copiar `TeamMember.active` para
+  perfis staff correspondentes. Não existe fonte equivalente comprovada para
+  ativação de company_admin/platform_admin.
+- SQL recomendado (somente proposta; não executado). Este gate falha e faz
+  rollback se houver perfil sem valor confiável, em vez de inferir estado:
+
+  ```sql
+  BEGIN;
+
+  ALTER TABLE public.profiles
+    ADD COLUMN IF NOT EXISTS is_active boolean;
+
+  DO $backfill_gate$
+  BEGIN
+    IF EXISTS (
+      SELECT 1
+      FROM public.profiles
+      WHERE is_active IS NULL
+    ) THEN
+      RAISE EXCEPTION
+        'Backfill de profiles.is_active requer mapeamento aprovado da fonte histórica de ativação';
+    END IF;
+  END;
+  $backfill_gate$;
+
+  ALTER TABLE public.profiles
+    ALTER COLUMN is_active SET DEFAULT true;
+  ALTER TABLE public.profiles
+    ALTER COLUMN is_active SET NOT NULL;
+
+  COMMIT;
+  ```
+
+  Antes de remover o gate, consultar metadados e identificar explicitamente a
+  fonte histórica; escrever um `UPDATE ... WHERE is_active IS NULL` que preserve
+  cada ativo/inativo conhecido e validar contagens por papel. Não usar
+  `TeamMember.active` para administradores nem presumir que ausência de vínculo
+  significa perfil ativo. Nenhuma linha de usuário foi consultada ou alterada.
+- Plano obrigatório de reconciliação: (1) em ambiente autorizado e somente
+  leitura, inventariar colunas/defaults/constraints e contar perfis por papel e
+  estado; (2) cruzar `auth.users`, `profiles` e `TeamMember` por e-mail
+  normalizado e `company_id`, reportando órfãos, duplicatas, conflitos e
+  correspondências não unívocas, sem gravar; (3) submeter pares 1:1 explícitos
+  para aprovação; (4) só após aprovação, aplicar backfill transacional para
+  staff a partir de `TeamMember.active`, com condições de mesma empresa e
+  pós-contagens; (5) obter decisão individual para perfis administrativos, pois
+  não há fonte histórica de ativação comprovada; (6) então definir default e
+  `NOT NULL`. Nunca inferir associação por nome ou ativação pela ausência de
+  vínculo.
+- Validação desta rodada: frontend 163/163 testes (39 arquivos); TypeScript e
+  build passaram; Edge Functions 38/38; contrato SQL estático 8/8; build do
+  backend passou; lint sem erros e com sete avisos React já existentes; `git
+  diff --check` passou. O build frontend preserva o aviso do chunk de 867,39 kB.
+  O teste frontend usou diretório de ambiente vazio e valores fictícios da
+  configuração pública; nenhum `.env` foi lido.
+- Primeira execução Vitest sem variáveis públicas falhou ao carregar duas
+  suítes por configuração ausente; a repetição com placeholders públicos
+  fictícios passou 163/163.
+- Suíte integrada backend não executada: os cinco arquivos de teste chamam
+  `prepararBanco()`, cujo helper importa `dotenv/config`, apaga/recria o schema
+  de teste e executa `prisma migrate deploy`. Não foi possível executar essa
+  suíte respeitando as restrições desta etapa. pgTAP também não foi executado.
+- Naquela rodada não houve alteração de dependências, migrations, SQL remoto ou
+  estado remoto; nenhuma função foi publicada e ainda não havia commit, push ou
+  deploy. A proposta SQL acima permanece não executada.
+
+## Execução local retomada — 2026-12-29
+
+- Implementação local concluída para a auditoria de identidade, recuperação,
+  convites e hierarquia. O favicon institucional e os testes de recuperação já
+  existentes foram preservados; `invite-admin` exige Auth canônico e perfil
+  ativo, e `invite-staff` deriva empresa/papel do perfil `company_admin` ativo.
+  O frontend não oferece ao administrador de empresa um caminho para convidar
+  `platform_admin` nem para escolher outro tenant.
+- O Express legado protege `/setup-company`, `/impersonate` e
+  `/company/admin/all` com identidade administrativa canônica; o helper usa o
+  e-mail consultado do usuário autenticado no banco. Fixtures de teste criam
+  empresas diretamente no banco local de teste, sem contornar a autorização
+  exercitada pela API.
+- A migration SQL e o schema bootstrap incluem a identidade Auth canônica,
+  exigência positiva de `is_active`, bloqueio contra promoção não autorizada e
+  ACL restritiva. Foram acrescentados contratos SQL estáticos e casos pgTAP
+  para perfil canônico inativo, `platform_admin` não canônico e tentativa de
+  alterar o papel de outro usuário. O teste pgTAP não foi executado: não houve
+  aplicação de migration nem conexão autorizada ao Supabase.
+- Testes executados: backend direcionado 38/38; backend completo 95/95;
+  Edge Functions 38/38 na revisão final; contrato estático do schema 8/8. Frontend completo
+  passou 153/153 quando executado com valores fictícios locais para
+  `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY`; a primeira tentativa sem
+  configuração teve 144 testes aprovados e 2 suítes não carregaram. TypeScript
+  `npx tsc -b --pretty false`, build frontend e build backend passaram. Lint
+  frontend terminou sem erros, com 7 avisos React; build frontend mantém aviso
+  de chunk acima de 500 kB.
+- Nenhum teste de recuperação real com e-mail, Auth hospedado ou alteração da
+  senha foi possível; depende de projeto Supabase e conta de teste autorizados.
+  Não foi possível confirmar quantos perfis remotos têm `platform_admin` nem se
+  o e-mail canônico está ativo; isso exige consulta autenticada ao Supabase.
+  Template Auth/Resend, redirect allowlist, Vercel e funções remotas permanecem
+  sem alteração.
+- Registro histórico do checkout anterior: `git rev-parse --show-toplevel`
+  retornou `/home/dilneysantos`, fora da raiz esperada. Em 2026-12-29 foi criado
+  o checkout independente `gestorpro-github`; a raiz e o `origin` foram
+  verificados nesse diretório. Naquele momento, as 64 alterações transferidas
+  ainda estavam sem staging e sem commit. Nenhum push foi feito naquela etapa.
+
+## Revisão final do checkout independente — 2026-12-29
+
+- [x] Raiz Git confirmada em `gestorpro-github`, branch `main`, `origin`
+  apontando para `https://github.com/DilnSant/gestorpro.git`; 64 arquivos
+  transferidos revisados sem acesso aos diretórios preservados ou `.env`, mais
+  duas correções locais (favicon institucional e configuração Vitest) durante
+  esta revisão.
+- [x] Favicon corrigido para um símbolo institucional Gestor Pro; o asset
+  anterior era a marca da Vercel. Teste de conteúdo do favicon incluído.
+- [x] Corrigida a identidade tipada na Edge Function `upload-file` e incluído
+  teste de upload permitido para o administrador canônico ativo.
+- [x] Configurado Vitest com `jsdom` e `tests/setup.ts`; a execução normal
+  anterior falhava com `document is not defined` em 87 casos.
+- [x] Frontend 153/153; Edge Functions 38/38; contrato SQL estático 8/8;
+  TypeScript/build frontend e build backend passaram; lint sem erros, com 7
+  avisos React; `git diff --check` passou.
+- [ ] A suíte backend 95/95 não foi repetida porque o harness executa
+  `prisma migrate deploy`, proibido nesta etapa. pgTAP exige aplicar migrations
+  e também não foi executado. `npm audit` não foi consultado porque esta etapa
+  proíbe operações remotas.
+- [ ] Naquele fechamento, não foi possível confirmar estado Auth/RLS remoto, o cadastro real do
+  SUPER_ADMIN, e-mail/Resend, redirects de recuperação ou a allowlist do
+  Supabase sem acesso remoto autorizado. Nenhuma migration, publicação,
+  alteração remota, commit ou push foi realizado naquela revisão.
+- [ ] A migration de ciclo de vida adiciona `profiles.is_active NOT NULL
+  DEFAULT true`. Antes de aplicá-la, confirmar se o schema remoto já tem um
+  campo de ativação equivalente e se esse default não reativa contas antigas;
+  não executar até validar o mapeamento/backfill de estado com os responsáveis.
+- [x] A pendência histórica de mensagens fixas “Bruno Lava Car” foi atendida
+  localmente em 2026-12-29 pelas telas de equipe, OS, orçamentos e financeiro.
+  A identidade dinâmica está versionada no commit
+  `1f2dc1a8df4ca7881dbb6bf0dd9c600349a815db`; os testes locais não representam
+  validação funcional remota.
+
+### Auditoria final de ciclo de vida e preparação seletiva — 2026-12-29
+
+- [x] Raiz Git confirmada exatamente em `gestorpro-github`, `origin` confirmado
+  como `https://github.com/DilnSant/gestorpro.git`, branch `main`; nenhum arquivo
+  staged. Há 73 caminhos pendentes, cinco deles dependências/artefato excluídos.
+- [x] Nas quatro telas solicitadas, a identidade visível deriva de
+  `user.company.name`; `platform_admin` sem tenant vê GestorPro. Não há as
+  grafias “Bruno Lava Car”/“Bruno Lavacar” nos quatro arquivos. WhatsApp de OS
+  e orçamento usa a mesma identidade dinâmica.
+- [ ] `20261224015448_admin_lifecycle_and_team_access.sql` segue bloqueada. A
+  coluna `profiles.is_active` não aparece em migrations anteriores versionadas;
+  o schema bootstrap não comprova o estado remoto. `ADD COLUMN IF NOT EXISTS
+  ... NOT NULL DEFAULT true` pode atribuir `true` a perfis existentes se a
+  coluna não existir, com risco de reativação quando a fonte anterior estiver
+  em outro lugar. A migration não reconcilia `TeamMember.profile_id`; nenhum
+  vínculo nem estado foi inventado.
+- [x] O SQL fail-closed proposto não foi executado nem substitui a migration:
+  adiciona a coluna nullable sem default se ausente, aborta ao encontrar NULL e
+  só então define default para novos registros e `NOT NULL`. Preserva valores
+  conhecidos, mas não faz backfill; com coluna ausente em tabela populada,
+  abortará até existir mapeamento aprovado. Estado remoto desconhecido.
+- [x] Testes repetidos: frontend 163/163 (39 arquivos), Edge Functions 38/38,
+  contrato SQL estático 8/8, TypeScript, builds frontend/backend e lint (zero
+  erros, sete avisos) passaram. `git diff --check` passou; build frontend avisa
+  chunk de 867,39 kB. Backend integrado e pgTAP não rodaram pois exigem
+  migrations/schema de teste.
+- [x] A classificação seletiva daquela auditoria foi concluída depois: a entrega
+  de identidade dinâmica foi isolada em 13 arquivos e commitada no SHA
+  `1f2dc1a8df4ca7881dbb6bf0dd9c600349a815db`. Os demais caminhos, incluindo
+  migrations e testes pgTAP bloqueados, e mudanças amplas de Auth/backend/Edge
+  Functions/documentos históricos seguem fora desse commit.
+- [x] Naquele fechamento não houve Git de escrita, SQL, migration, publicação,
+  deploy ou alteração remota/de dependência. Nenhum `.env` foi aberto ou
+  incluído.
+
+### Correção de identidade do platform admin supervisionando tenant — 2026-12-29
+
+- [x] Corrigido o caso em que as telas usavam sempre “GestorPro” para
+  `platform_admin`, mesmo com `selectedCompanyId`. As quatro páginas agora
+  consultam `getCompany` para o tenant já selecionado e exibem seu nome; sem
+  tenant selecionado, mantêm a identidade institucional. A consulta passa pelo
+  serviço existente, que valida perfil/escopo, sem alterar role, `company_id`,
+  RLS ou autoridade.
+- [x] Os testes cobrem cada tela com tenant selecionado, GestorPro sem seleção
+  nas telas de equipe/financeiro, e troca de tenant (Horizonte → Atlântico) com
+  chave de consulta separada e sem identidade antiga renderizada.
+- [x] Identificada e corrigida uma lacuna nos documentos A4: cabeçalho, logo,
+  contatos e rodapé não usam mais marca/contatos fixos; resolvem a empresa pelo
+  tenant autenticado ou selecionado. Sem tenant, o documento usa GestorPro e
+  não busca empresa. O cache compartilha `['company', companyId]` com o layout;
+  escopo de dados, permissões e RLS não foram alterados.
+- [x] Testes direcionados da finalização A4/tenant: 26/26 em quatro arquivos;
+  suíte completa com `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` públicos
+  fictícios apenas no processo: 39 arquivos, 172/172 testes. TypeScript passou;
+  lint passou sem erros, com 7 avisos React; build passou, com aviso de chunk
+  acima de 500 kB.
+- [x] Naquela consolidação, os nove caminhos previamente aprovados
+  permaneceram staged; também foram staged `DocumentPrintA4.tsx`,
+  `PrintHeaderA4.tsx`, `README.md` e `PENDENCIAS.md`. As alterações efetivas em
+  `financial-identity.test.tsx` e `supabase-data-pages.test.tsx` foram incluídas
+  nos mesmos caminhos já staged. Nenhum caminho independente foi incluído.
+- [x] Naquele fechamento da revisão, `git diff --check` e
+  `git diff --cached --check` passaram; ainda não havia commit, push, migration,
+  SQL remoto, publicação de Edge Function, deploy ou mudança remota. O commit
+  local posterior está registrado no estado atualizado acima.
+
+### Isolamento do staging de identidade dinâmica — 2026-12-29
+
+- [x] O índice foi separado por hunks em `TeamMembers.tsx`: ficaram staged
+  somente a consulta/identidade da empresa; os hunks de convite, e-mail,
+  vínculo de membro e edição de função permaneceram preservados e unstaged.
+- [x] `team-member-access.test.tsx` contém no índice somente os casos de nome
+  da empresa autenticada, GestorPro sem tenant e tenant supervisionado. Os dois
+  testes de salvar membro e enviar convite continuam preservados no worktree,
+  fora do staging.
+- [x] A assinatura staged de `inviteStaff` continua com dois argumentos;
+  `TeamMembers.tsx` staged não a chama com três. `team.ts` não foi incluído no
+  staging. O TypeScript foi executado numa cópia temporária construída de HEAD
+  mais o diff staged e passou (`npx tsc -b --pretty false`).
+- [x] Na mesma cópia isolada, os quatro arquivos de teste direcionados passaram
+  (4 arquivos, 24/24 testes), com valores públicos fictícios somente no
+  processo. Não foi repetida a suíte completa, lint ou build; os resultados
+  anteriores 26/26 e 172/172 pertencem ao worktree completo, não ao índice
+  isolado.
+- [x] Naquele snapshot havia 13 caminhos staged. Todas as alterações restantes,
+  inclusive os hunks não relacionados de `TeamMembers.tsx`, os dois testes de
+  convite e `frontend/src/lib/services/team.ts`, ficaram fora do staging e
+  foram preservadas após o commit. `git diff --check` e
+  `git diff --cached --check` passaram na conferência final daquela separação.
+- [x] Naquele momento ainda não havia commit, push, reset, restore, checkout,
+  rebase, migration, SQL remoto, publicação, deploy ou alteração remota. O
+  commit local posterior está registrado no estado atualizado no início deste
+  documento; push, deploy e alteração remota continuam não realizados.
 
 ### Auditoria dos deployments Vercel — 2026-12-26
 
@@ -29,7 +453,10 @@ Atualizado em: 2026-12-29
 - [x] O domínio `gestorpro-dun.vercel.app` está associado ao deployment de produção atual `dpl_AM3v2ViRw4Ft6yq25kX43nkTpzHE`. A inspeção autenticada do HTML continua exibindo o título antigo `Bruno Lava Car — Estética Automotiva`.
 - [x] Os bundles dos cinco deployments contêm as rotas antigas de recuperação, mas não contêm a classe visual branca/foco e a propagação de e-mail adicionadas no worktree atual; nenhum contém o `StartupErrorBoundary` atual.
 - [x] `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` estão cadastradas na Vercel para Preview e Production. A configuração foi apenas auditada; não foi alterada nesta execução.
-- [ ] Criar, após autorização, um commit seletivo com as correções aprovadas, enviar para `origin/main` e confirmar um novo deployment Preview originado exatamente do novo SHA antes de qualquer promoção para produção.
+- [ ] Publicar a correção commitada em `1f2dc1a8df4ca7881dbb6bf0dd9c600349a815db`:
+  após autorização de publicação, enviar para `origin/main` e confirmar um novo
+  deployment Preview originado exatamente desse SHA, seguido do smoke test,
+  antes de qualquer promoção para produção. Ainda não houve push ou deploy.
 
 ### Auditoria Vercel e identidade institucional — 2026-12-26
 
