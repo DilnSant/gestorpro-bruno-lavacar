@@ -6,6 +6,13 @@ REVOKE ALL ON SCHEMA private FROM PUBLIC, anon, authenticated;
 ALTER TABLE public.profiles
   ADD COLUMN IF NOT EXISTS is_active boolean;
 
+-- Backfill aprovado pelo dono em 2027-01-02: todos os usuários existentes
+-- na data da aplicação permanecem ativos. Sem isto, o gate abaixo aborta
+-- em qualquer banco que já tenha profiles (a coluna nasce nula).
+UPDATE public.profiles
+  SET is_active = true
+  WHERE is_active IS NULL;
+
 DO $profile_activation_backfill_gate$
 BEGIN
   IF EXISTS (SELECT 1 FROM public.profiles WHERE is_active IS NULL) THEN
