@@ -18,6 +18,7 @@ validados.
 
 Especificações e implementação:
 
+- [Arquitetura — o que está no ar](./ARQUITETURA.md)
 - [Especificação da migração para Supabase](./superpowers/specs/2026-08-28-supabase-auth-data-migration-design.md)
 - [Plano de implementação](./superpowers/plans/2026-12-07-supabase-auth-data-migration.md)
 - [Runbook de provisionamento e migração](./runbooks/supabase-provisioning-and-migration.md)
