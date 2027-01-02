@@ -35,6 +35,7 @@ const canonicalPlatformMigration = await readFile(
 test('keeps existing profile activation states behind an explicit migration backfill gate', () => {
   assert.match(adminLifecycleAndTeamMigration, /ADD COLUMN IF NOT EXISTS is_active boolean;/);
   assert.match(adminLifecycleAndTeamMigration, /WHERE is_active IS NULL/);
+  assert.match(adminLifecycleAndTeamMigration, /UPDATE public\.profiles\s+SET is_active = true\s+WHERE is_active IS NULL;/);
   assert.match(adminLifecycleAndTeamMigration, /RAISE EXCEPTION[\s\S]*mapeamento aprovado da fonte histórica de ativação/);
   assert.match(adminLifecycleAndTeamMigration, /ALTER COLUMN is_active SET DEFAULT true,/);
   assert.match(adminLifecycleAndTeamMigration, /ALTER COLUMN is_active SET NOT NULL/);
